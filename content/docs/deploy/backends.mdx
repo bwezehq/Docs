@@ -190,7 +190,8 @@ does not cover backends. Disk sizes cannot be changed from the dashboard yet.
 </Callout>
 
 Deleting a backend takes it off the internet at once. Its data is purged only
-after a backup newer than the deletion exists.
+after a backup newer than the deletion exists. Until then its name is taken: a
+new backend needs another one (`400 duplicate_name`).
 
 ```bash
 curl -X DELETE https://api.bweze.com/v1/backends/BACKEND_ID \

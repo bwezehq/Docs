@@ -110,7 +110,7 @@ See [Billing](/account/billing).
 | <code id="not_found">not_found</code> | 404 | No such resource, or the token cannot see it | Never |
 | <code id="invalid_body">invalid_body</code> | 400 | The body is not JSON, or a field has the wrong type; `message` says which | Never: fix the body |
 | <code id="name_taken">name_taken</code> | 409 | A project with that name already exists in the workspace | Never: pick another name |
-| <code id="duplicate_name">duplicate_name</code> | 400 | A backend or datastore with that name already exists in the workspace, or a function with that name in the project | Never: pick another name |
+| <code id="duplicate_name">duplicate_name</code> | 400 | A backend or datastore with that name already exists in the workspace, or a function with that name in the project. A deleted backend keeps its name until its data is purged | Never: pick another name |
 | <code id="too_large">too_large</code> | 413 | `bweze.json` is larger than 256 KiB | Never |
 
 ## Workspaces and account
