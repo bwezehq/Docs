@@ -16,8 +16,6 @@ concurrency:
 jobs:
   docs:
     name: Types, tests, build and links
-    # On when the repository variable CI_ON_GITHUB is `on`.
-    if: vars.CI_ON_GITHUB == 'on' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
