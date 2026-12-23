@@ -18,24 +18,24 @@
     "openapi:pull": "node scripts/pull-openapi.mjs"
   },
   "dependencies": {
-    "cnfast": "0.0.8",
-    "fumadocs-core": "16.10.7",
-    "fumadocs-mdx": "15.0.13",
-    "fumadocs-openapi": "11.4.3",
-    "fumadocs-ui": "16.10.7",
-    "lucide-react": "1.21.0",
-    "next": "16.4.6",
-    "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "cnfast": "0.2.0",
+    "fumadocs-core": "17.0.3",
+    "fumadocs-mdx": "16.1.6",
+    "fumadocs-openapi": "13.0.0",
+    "fumadocs-ui": "17.0.3",
+    "lucide-react": "1.94.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "4.3.1",
+    "@tailwindcss/postcss": "4.3.5",
     "@types/mdx": "2.0.14",
-    "@types/node": "26.1.0",
-    "@types/react": "19.2.17",
-    "@types/react-dom": "19.2.3",
-    "postcss": "8.5.34",
-    "tailwindcss": "4.3.1",
-    "typescript": "5.9.3"
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "postcss": "8.5.35",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2"
   }
 }
