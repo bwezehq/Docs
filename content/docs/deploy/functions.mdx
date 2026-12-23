@@ -44,13 +44,34 @@ curl -X POST https://api.bweze.com/api/internal/projects/<project-id>/functions 
 | `code` | | One module, at most 256 KiB |
 | `env` | `{}` | Plain variables, read with `Deno.env.get` |
 | `secrets` | `{}` | Encrypted at rest; also read with `Deno.env.get` |
-| `memoryMi` | `128` | 64 to 1024 MiB |
+| `memoryMi` | `256` | 128 to 1024 MiB; also sets how many [calls run at once](#calls-at-once) |
 | `timeoutSeconds` | `60` | 1 to 300 per request |
 | `sleepAfterMinutes` | `5` | 5 to 1440 idle minutes before it sleeps |
 
 `PATCH /api/internal/functions/<id>` changes any of these, or `status`
 (`active` or `stopped`); a secret set to `null` is removed. A function sees
 only its own variables and secrets.
+
+## Calls at once
+
+A function runs a few calls at the same time, and more with more memory:
+
+| `memoryMi` | Calls at once |
+| --- | --- |
+| `128` | 1 |
+| `256` | 4 |
+| `512` | 9 |
+| `1024` | 20 |
+
+Other calls wait their turn. A call gets a `503` with a `Retry-After` header
+when it waited 30 seconds or 100 calls are already waiting. The time a call
+waits doesn't count towards `timeoutSeconds`. If your function spends its time
+waiting on another service, give it more memory.
+
+A function that calls itself keeps its own place while the inner call needs
+another. With `128` that inner call always waits 30 seconds and gets the `503`,
+so use `256` or more, and keep such calls few. A backend's own functions share
+4 places, so the same goes for one that calls another.
 
 ## Verify Bweze Auth users
 
