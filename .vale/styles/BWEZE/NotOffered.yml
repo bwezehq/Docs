@@ -1,0 +1,6 @@
+extends: existence
+message: "BWEZE does not offer self-hosting: leave '%s' out."
+level: error
+ignorecase: true
+tokens:
+  - 'self-?host(?:ed|ing)?'

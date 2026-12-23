@@ -1,0 +1,87 @@
+---
+title: Datastores
+description: Managed Redis/KV - Valkey private to your workspace, on its own volume, reached by REDIS_URL from your services or by an HTTP KV API from anywhere.
+icon: HardDrive
+---
+
+A datastore is a managed [Valkey](https://valkey.io) server, which speaks the
+Redis protocol, so any Redis client works with it. It runs in your workspace's
+private network, keeps its data on its own volume, and is reachable two ways:
+
+- **From your services**, with `REDIS_URL`. Link a service to the datastore and
+  the service gets the URL on its next rollout.
+- **From anywhere else**, with the HTTP KV API at
+  `https://kv.bweze.app/v1/kv/<store>/<key>` and the store's token.
+
+Only your workspace's services can reach the Valkey port; nothing outside the
+workspace can, and other workspaces can't either.
+
+## Create one
+
+On a project's page, under **Datastores**, choose **New datastore**, name it and
+pick its memory (64 MiB to 2 GiB). It gets a 1 GiB volume unless you ask the
+API for more (`storageGi`, up to 20).
+
+The name is lower-case letters, digits and dashes, and unique in the
+workspace. The store's address part (`<store>` above) is the name plus a short
+workspace suffix, shown on the panel.
+
+## Use it from a service
+
+Choose **Link service** on the datastore. The project's service restarts with:
+
+```
+REDIS_URL=redis://default:<password>@kv-<store>.<namespace>.svc.cluster.local:6379
+```
+
+Use it with your Redis client as is:
+
+```js
+import { createClient } from 'redis';
+
+const redis = createClient({ url: process.env.REDIS_URL });
+await redis.connect();
+await redis.set('greeting', 'Muraho');
+```
+
+A service can link more than one datastore, each under its own variable; the
+API takes `{ "appId": "...", "env": "SESSIONS_URL" }`. Previews never get the
+link.
+
+## Use the KV API
+
+Every call sends the store's token, shown on the panel with **Show token** to
+members who manage backends:
+
+```bash
+# Set a value (at most 1 MiB), optionally expiring after ttl seconds.
+curl -X PUT --data 'Muraho' -H "Authorization: Bearer $KV_TOKEN" \
+  "https://kv.bweze.app/v1/kv/cache-3f9a2c/greeting?ttl=3600"
+
+# Read it back: the raw bytes, or 404 when unset.
+curl -H "Authorization: Bearer $KV_TOKEN" https://kv.bweze.app/v1/kv/cache-3f9a2c/greeting
+
+# Remove it.
+curl -X DELETE -H "Authorization: Bearer $KV_TOKEN" https://kv.bweze.app/v1/kv/cache-3f9a2c/greeting
+```
+
+Keys are at most 512 bytes. Errors come back as
+`{ "error": { "code", "message" } }`: `unauthorized` (401), `not_found` (404),
+`too_large` (413) and `invalid_ttl` (400).
+
+## Size and data
+
+- **Memory** can change at any time; the server restarts with the new limit.
+  When it is full, the least recently used keys are evicted.
+- **The volume** (1 to 20 GiB) is sized when the datastore is created and
+  keeps that size. Writes are kept in an append-only file, so a restart keeps
+  your data.
+- **Stop** keeps the volume and its data; **Start** brings it back.
+- **Delete** removes the server, its volume and its data, and unlinks every
+  service. You type the datastore's name to confirm.
+
+## Pricing
+
+A datastore is billed for its configured memory while it runs (per GiB-hour)
+and for its volume while it exists, stopped or not (per GiB-month). Prices are
+on the [pricing page](/account/pricing).

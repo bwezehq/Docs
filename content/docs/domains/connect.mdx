@@ -1,0 +1,129 @@
+---
+title: Connect a domain you own
+description: Point a domain you registered elsewhere at a BWEZE project with two DNS records, or claim a free bweze.app name. HTTPS is automatic.
+icon: Link
+---
+
+On a paid plan ([Pricing](/account/pricing#plans)), every project can have
+custom domains; a `*.bweze.app` name is free on every plan. Keep the domain at
+the registrar and DNS provider you use today and add two records there; BWEZE
+serves it over HTTPS once they check out. A domain you connect belongs to one
+project, so its paths take the project id.
+
+<Callout type="warn" title="Your own domains don't serve yet">
+  You can connect and verify a domain now. It stays `verified`, not `active`,
+  until BWEZE serves domains of your own on the public internet, and then goes
+  live by itself. `*.bweze.app` names work today. Keep a live site's records
+  where they are.
+</Callout>
+
+## Connect a domain you own - `POST /v1/projects/{id}/domains`
+
+Returns the two DNS records to add (a `TXT` ownership challenge and a `CNAME` to
+the BWEZE edge). A `*.bweze.app` subdomain skips DNS and activates instantly.
+
+```bash
+curl -X POST https://api.bweze.com/v1/projects/PROJECT_ID/domains \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "domain": "app.example.com" }'
+```
+
+CLI: `bweze projects domains connect PROJECT_ID app.example.com`.
+
+The answer holds the domain (shortened here) and the two records:
+
+```json
+{
+  "domain": { "id": "DOMAIN_ID", "domain": "app.example.com", "status": "pending" },
+  "instructions": {
+    "ownership": { "type": "TXT", "name": "_bweze-challenge.app.example.com", "value": "TOKEN" },
+    "routing": { "type": "CNAME", "name": "app.example.com", "value": "edge.bweze.app" }
+  }
+}
+```
+
+Workspace owners and admins can connect domains; developers and members can
+only see them ([Workspaces](/account/workspaces#roles)). An API token needs
+`dns:create` to connect, `dns:read` to list and verify, and `dns:delete` to
+detach; the **DNS editor** template has all three. Each connected domain
+counts toward the plan's custom domains ([Pricing](/account/pricing#plans));
+`*.bweze.app` names don't. Free includes none, so connecting one there answers
+`403 plan_limit`.
+
+In the dashboard, open the project's **Domains** page and choose **Add
+Domain**. It says who hosts the domain's DNS, shows the two records to copy, and
+follows them until they check out.
+
+### Add the records at your DNS provider
+
+Add both records where the domain's DNS is hosted today: its registrar, or the
+DNS provider its nameservers point to. Keep the nameservers where they are:
+BWEZE's own do not answer on the public internet yet (see [DNS](/domains/dns)).
+
+- A name with a `CNAME` holds nothing else
+  ([RFC 1034](https://www.rfc-editor.org/rfc/rfc1034),
+  [RFC 1912](https://www.rfc-editor.org/rfc/rfc1912)). Remove any `A`, `AAAA`,
+  `MX` or `TXT` record already at `app.example.com`, from an old host for
+  example.
+- The apex, `example.com` itself, holds the zone's `NS` and SOA records, so it
+  cannot be a `CNAME` ([RFC 1034](https://www.rfc-editor.org/rfc/rfc1034)).
+  Many DNS providers have a record that does the same there, called `ALIAS`,
+  `ANAME` or CNAME flattening (Cloudflare flattens a `CNAME` you add at the
+  apex): point it at `edge.bweze.app`. If yours has none, connect a subdomain
+  such as `www` or `app`.
+- At Cloudflare, leave the record **DNS only** (grey cloud), so visitors reach
+  BWEZE's edge and its certificate directly.
+
+If the name had other records, resolvers may keep the old answer until its
+[TTL](/domains/dns#ttl) runs out. More on each rule: [CNAME rules](/domains/dns#cname-rules).
+
+### Verify the domain
+
+BWEZE looks for both records by itself: every minute for the first hour, then
+less often. Add them and wait, or have them checked at once:
+
+```bash
+curl -X POST https://api.bweze.com/v1/domains/DOMAIN_ID/verify \
+  -H "authorization: Bearer bw_sk_..."
+```
+
+CLI: `bweze projects domains verify DOMAIN_ID`. The id is in the project's
+list: `GET /v1/projects/{id}/domains`, or `bweze projects domains list
+PROJECT_ID`.
+
+Verifying reads both records through public resolvers (1.1.1.1 and 8.8.8.8).
+
+| Status | Meaning |
+| --- | --- |
+| `pending` | The records are not both there yet. `last_error` says which one is missing |
+| `error` | A check you asked for did not find them. `last_error` says why, and BWEZE keeps looking |
+| `verified` | The domain is yours and points at BWEZE. Its certificate is being issued, or the project has nothing to serve yet; `last_error` says which |
+| `active` | It serves over HTTPS, from the project's newest web service, or its backend if it has none ([Networking](/deploy/networking#custom-domains-and-ssl)) |
+
+A `verified` domain becomes `active` by itself. One with nothing to serve does
+so after the project's first deploy. To see
+what those resolvers see
+([dig](https://bind9.readthedocs.io/en/stable/manpages.html)):
+
+```bash
+dig @1.1.1.1 +short CNAME app.example.com
+dig @1.1.1.1 +short TXT _bweze-challenge.app.example.com
+```
+
+If nothing prints, the record is not published yet, or has not reached that
+resolver.
+
+### Detach a domain
+
+`DELETE /v1/domains/{id}` detaches the domain and takes it off the edge. Then
+remove the two records at your DNS provider.
+
+### Errors when connecting
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| [`invalid_domain`](/api/errors#invalid_domain) | 400 | Not a domain name BWEZE accepts, such as one with `https://` or a path |
+| [`plan_limit`](/api/errors#plan_limit) | 403 | The plan includes no custom domains (Free), or no more of them; nothing was created. `upgradeUrl` is where an owner changes the plan |
+| [`token_permission_denied`](/api/errors#token_permission_denied) | 403 | The token was not granted this action |
+| [`domain_reserved`](/api/errors#domain_reserved) | 409 | That `*.bweze.app` name is reserved (such as `api.bweze.app`) or already in use |
+| [`domain_taken`](/api/errors#domain_taken) | 409 | The domain is already connected to a BWEZE project |

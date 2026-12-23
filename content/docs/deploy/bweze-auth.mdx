@@ -1,0 +1,132 @@
+---
+title: Bweze Auth
+description: Managed Better Auth inside your backend - users in your own Postgres, EdDSA JWTs your database checks with row-level security.
+icon: ShieldCheck
+---
+
+Bweze Auth is [Better Auth](https://www.better-auth.com) run for you inside
+a [backend](/deploy/backends). Its users, sessions, accounts and organizations
+live in the backend's own Postgres, in the `bweze_auth` schema, so you can
+query them with SQL. It signs EdDSA JWTs that the backend's REST API checks,
+so row-level security reads the signed-in user with `auth.uid()`.
+
+| Sign-in method | Notes |
+| --- | --- |
+| **Email and password** | Optional email verification, minimum length, sign-ups on or off |
+| **OAuth** | Google, GitHub, Microsoft, Apple, Discord, GitLab, Facebook |
+| **Magic links** | Needs your SMTP server |
+| **Phone codes** | One-time codes sent through BWEZE SMS, billed to your workspace per message |
+| **Two-factor** | Authenticator apps and backup codes |
+| [**Organizations**](#organizations) | Members, roles and invitations |
+
+## Turn it on
+
+Open the backend's project, then **Authentication > Bweze Auth > Turn on
+Bweze Auth**. It answers at:
+
+| URL | What it is |
+| --- | --- |
+| `https://<backend>.bweze.app/auth` | Better Auth's API (use it as the client's `baseURL`) |
+| `https://<backend>.bweze.app/.well-known/jwks.json` | The public signing keys |
+
+Add the places your apps run under **Trusted origins**; requests from
+anywhere else are refused. OAuth callbacks go to
+`https://<backend>.bweze.app/auth/callback/<provider>`.
+
+## Sign users in
+
+Use Better Auth's client (1.6) with the `jwt` client plugin:
+
+```ts
+import { createAuthClient } from 'better-auth/client';
+import { jwtClient } from 'better-auth/client/plugins';
+
+export const auth = createAuthClient({
+  baseURL: 'https://<backend>.bweze.app/auth',
+  plugins: [jwtClient()],
+});
+
+await auth.signUp.email({ email, password, name });
+const { data } = await auth.token(); // { token: "<JWT>" }
+```
+
+Send the JWT to the backend's API as `Authorization: Bearer <JWT>`. It is
+valid for 15 minutes; ask `/auth/token` for a new one.
+
+## Row-level security
+
+The JWT's `sub` is the user's id (a UUID) and its `role` is
+`authenticated`, so policies work as they do with the backend's own auth:
+
+```sql
+create table notes (
+  id bigserial primary key,
+  owner uuid not null default auth.uid(),
+  body text not null
+);
+alter table notes enable row level security;
+create policy "own notes" on notes for all to authenticated
+  using (owner = auth.uid()) with check (owner = auth.uid());
+grant select, insert, update, delete on notes to authenticated;
+```
+
+Anything else that should trust Bweze Auth (a function, another service)
+verifies the JWT against `/.well-known/jwks.json`, with the backend's URL as
+issuer and audience.
+
+## Organizations
+
+Turn on **Organizations** and your app's users can form teams: each member is
+an `owner`, an `admin` or a `member`, and joins by invitation. Your app uses
+Better Auth's organization client:
+
+```ts
+import { organizationClient } from 'better-auth/client/plugins';
+// createAuthClient({ ..., plugins: [jwtClient(), organizationClient()] })
+
+const { data: org } = await auth.organization.create({ name: 'Acme', slug: 'acme' });
+await auth.organization.inviteMember({
+  organizationId: org.id,
+  email: 'grace@example.com',
+  role: 'member',
+});
+```
+
+An invitation lasts 48 hours. With SMTP set up it is emailed with a link to
+`/accept-invitation?invitationId=<id>` on your first `https` trusted origin, so
+give your app that page. It signs the person in with the invited address, then
+accepts:
+
+```ts
+const invitationId = new URLSearchParams(location.search).get('invitationId')!;
+await auth.organization.acceptInvitation({ invitationId });
+```
+
+**Authentication > Organizations** in the dashboard shows every organization
+with its members and invitations. You can create, rename and delete one, add
+members, change roles, and make an invitation link to send yourself (BWEZE
+doesn't email that one). The same actions are on the backend's API under
+`/api/bweze-auth/organizations`, with the backend's API key.
+
+## Move your existing users
+
+The backend's original sign-in keeps working until you switch:
+
+1. **Copy users** copies your existing users into Bweze Auth with the same
+   ids, so rows that point at them still match. Passwords keep working, and
+   Google and GitHub links are kept. Running it again only adds users created
+   since.
+2. **Switch to Bweze Auth** hands end-user sign-in to Bweze Auth. The old
+   sign-in, sign-up and password-reset endpoints then answer `410`. You can
+   switch back at any time.
+
+## Keys
+
+Bweze Auth signs with Ed25519 keys that BWEZE generates and keeps sealed.
+**Rotate signing key** adds a new key; the previous one stays published so
+tokens it signed keep working until they expire.
+
+## Turn it off
+
+Switch sign-in back to the original auth first. Turning Bweze Auth off stops
+the service; the `bweze_auth` schema and its data stay in your database.

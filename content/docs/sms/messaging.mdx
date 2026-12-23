@@ -1,0 +1,719 @@
+---
+title: Messaging
+description: Send SMS and WhatsApp messages through one API - channels and fallback, replies, opt-outs, number lookup, idempotency and billing.
+icon: MessageSquare
+---
+
+## Send - `POST /v1/messages`
+
+Every request needs a secret token (`bw_sk_...`, server-side only) with the
+`message:send` permission. `to` is a phone number in international format; a
+number starting with `0` is read as Rwandan (`0788123456` is
+`+250788123456`). See [Numbers](#numbers) for every form BWEZE accepts.
+
+```json
+{
+  "to": "+250788123456",
+  "template": "Your code is {{code}}",
+  "data": { "code": 4821 },
+  "idempotencyKey": "signup-4821"
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `to` | The recipient's phone number |
+| `from` | One of your [sender IDs](/sms/sender-ids), or one of your [long codes](/sms/inbound-numbers#sending-from-a-long-code). Left out, SMS go out from your [default sender ID](/sms/sender-ids#the-default-sender-id), or BWEZE's shared sender when you have none |
+| `body` | Literal text. Pass `body`, or `template` + `data` |
+| `template`, `data` | Text with `{{name}}` placeholders, filled from `data` |
+| `channel` | `sms` (the default), `whatsapp`, `rcs`, `auto`, or a list tried in order. See [Channels and fallback](#channels-and-fallback) |
+| `whatsapp` | An approved WhatsApp template: `{ template, language, params }`. See [WhatsApp](#whatsapp) |
+| `fallbackAfterSeconds` | Send the next channel if this one has not delivered within this many seconds: 10 to 86,400. On WhatsApp, only once [its webhook works](#connect-your-number) |
+| `idempotencyKey` | Or the `Idempotency-Key` header. See [Idempotency](#idempotency) |
+
+Returns:
+
+```json
+{ "id": "...", "status": "sent", "channel": "sms", "segments": 1, "encoding": "GSM7", "providerMessageId": "..." }
+```
+
+A send answers `200` with `status: "sent"` once the SMS gateway (or WhatsApp)
+takes it, or `202` with `status: "queued"` when the SMS gateway is not
+connected and the message waits. A queued message that cannot go out within an
+hour is `expired` instead of sent late. After that, delivery receipts move a
+message forward, never back:
+
+| Status | Meaning |
+| --- | --- |
+| `queued` | Accepted, not yet handed to a carrier |
+| `sent` | Handed to a carrier, or to WhatsApp |
+| `delivered` | The phone received it |
+| `read` | The person opened it (WhatsApp only) |
+| `failed`, `rejected`, `expired` | It will not arrive |
+
+A carrier that gives no final answer sends an `unknown` receipt. It is kept in
+the message's [events](#get-a-message---get-v1messagesid) and the status stays
+`sent`.
+
+Follow a message with [`GET /v1/messages/{id}`](#get-a-message---get-v1messagesid),
+or have BWEZE post each new status to your server with the `message.status`
+[webhook](/sms/webhooks).
+
+## Numbers
+
+Every number is stored the same way, whichever way it was typed. These are all
+`+250788123456`:
+
+```text
++250788123456   0788 123 456   788123456   250788123456   00250788123456   +250 0788 123 456
+```
+
+Spaces, dashes, dots and brackets are ignored.
+
+| Rwandan prefix | Network | Can BWEZE send to it? |
+| --- | --- | --- |
+| `072`, `073` | Airtel | Yes |
+| `078` | MTN | Yes |
+| `079` | Not confirmed yet | Yes |
+| `02x` (landlines) | - | No: `400 not_mobile` |
+| Anything else, such as `074` | - | No: `400 invalid_recipient` |
+
+A number in another country's international format (`+256...`) is accepted
+as it is. To check a number before you send, use
+[Lookup](#lookup---post-v1messageslookup).
+
+## Channels and fallback
+
+| Channel | Today |
+| --- | --- |
+| `sms` | Available to every workspace |
+| `whatsapp` | Sends from your own WhatsApp Business number, once you [connect it](#connect-your-number) |
+| `rcs` | [Not available yet](#rcs) |
+
+`channel` picks how a message goes out:
+
+- **`"sms"`** (or no `channel`): SMS only, as before.
+- **`"whatsapp"`**: WhatsApp only.
+- **A list**, such as `["whatsapp", "sms"]`: each channel in order, until one
+  takes the message. Name each channel at most once.
+- **`"auto"`**: WhatsApp if the workspace has a connected number, then SMS.
+
+A channel hands over to the next one in two ways.
+
+**When it cannot take the message**, the next channel is tried at once, in the
+same request: the channel is not connected, the person is outside WhatsApp's
+[24-hour window](#the-24-hour-window-and-templates) and there is no template,
+the number is not on WhatsApp, or WhatsApp refuses or does not answer. The
+response names the channel that sent it and lists the ones passed over:
+
+```json
+{
+  "id": "...",
+  "status": "sent",
+  "channel": "sms",
+  "segments": 1,
+  "encoding": "GSM7",
+  "providerMessageId": "...",
+  "skipped": [
+    { "channel": "whatsapp", "code": "whatsapp_window_closed", "message": "WhatsApp takes free-form text only within 24 hours of the person's last message; send a `whatsapp.template`." }
+  ]
+}
+```
+
+**When it took the message but did not deliver it**, the next channel goes out
+later: when a failed delivery report comes in, or when `fallbackAfterSeconds`
+passes without `delivered` or `read`. Each attempt falls back once, within two
+days of the send. While a fallback is still possible, the response lists the
+channels left in `fallback`:
+
+```json
+{ "id": "...", "status": "sent", "channel": "whatsapp", "segments": 1, "encoding": "UTF8", "providerMessageId": "wamid...", "fallback": ["sms"] }
+```
+
+Keep the `id` from the send: [`GET /v1/messages/{id}`](#get-a-message---get-v1messagesid)
+shows every attempt made for it. An attempt that a fallback sent carries
+`fallbackOf`, the attempt before it.
+
+If WhatsApp delivers after its fallback went out, the person gets both
+messages and both are billed. Pick a `fallbackAfterSeconds` long enough for
+the first channel to report back.
+
+On WhatsApp the timer needs the number's [webhook](#connect-your-number):
+without delivery reports BWEZE cannot tell a delivered message from a lost
+one, and the timer would send the next channel every time. Until Meta's
+webhook has reached BWEZE for the number in the last 7 days, a WhatsApp send
+sets no timer and says so in `note`. A refusal still moves to the next channel
+at once:
+
+```json
+{ "id": "...", "status": "sent", "channel": "whatsapp", "segments": 1, "encoding": "UTF8", "providerMessageId": "wamid...", "fallback": ["sms"], "note": "No timed fallback: WhatsApp's webhook for this number has not reached BWEZE in the last 7 days, so a delivery cannot be seen. ..." }
+```
+
+**When no channel can take it**, the send fails with the last channel's error,
+and `attempts` lists why each one was passed over:
+
+```json
+{
+  "error": {
+    "code": "channel_not_connected",
+    "message": "Connect a WhatsApp Business number to this workspace first.",
+    "docs": "https://docs.bweze.com/errors/channel_not_connected",
+    "attempts": [
+      { "channel": "whatsapp", "code": "channel_not_connected", "message": "Connect a WhatsApp Business number to this workspace first." }
+    ]
+  }
+}
+```
+
+Opt-outs cover every channel: a number that opted out gets
+`409 recipient_opted_out` before any channel is tried.
+
+## WhatsApp
+
+WhatsApp messages go out from your own WhatsApp Business number, through
+Meta's WhatsApp Cloud API. You bring the number and a Meta app; BWEZE sends,
+tracks delivery, collects replies and falls back to SMS.
+
+### Connect your number
+
+Owners, admins and developers can connect a number.
+
+1. In your Meta app, under **WhatsApp › API setup**, copy the **Phone number
+   ID** and the **WhatsApp Business Account ID**. Under **App settings ›
+   Basic**, copy the **App secret**.
+2. Make an access token that does not expire: a System User token with the
+   `whatsapp_business_messaging` and `whatsapp_business_management`
+   permissions. The temporary token on **API setup** stops working within a
+   day.
+3. In the BWEZE dashboard, open **SMS › Channels** and paste the four values.
+   BWEZE checks them with Meta and shows the number's name and phone. If Meta
+   refuses them, nothing is saved.
+4. The page then shows a **callback URL** and a **verify token**
+   (`bw_wa_...`). In the Meta app, open **WhatsApp › Configuration**, paste
+   both under **Webhook**, and verify and save.
+5. Under **Webhook fields**, subscribe to `messages`.
+
+The webhook is how BWEZE hears from WhatsApp. Without it, messages never move
+past `sent`, replies never arrive, BWEZE cannot tell when the 24-hour window is
+open, and `fallbackAfterSeconds` has no effect on WhatsApp sends (see
+[Channels and fallback](#channels-and-fallback)). BWEZE checks every report
+from Meta against your app secret and ignores any it cannot check.
+
+BWEZE counts the webhook as working from Meta's first signed report for the
+number: send a message, or message the number from your phone, and the next
+send gets its fallback timer. Connecting the number again (new credentials)
+starts over until the next report.
+
+A workspace has one WhatsApp number, and a number can be connected to one
+workspace only. Connecting again keeps the same verify token. Disconnect it on
+the same page.
+
+### The 24-hour window and templates
+
+WhatsApp lets a business send free-form text only within 24 hours of the
+person's last message to its number. BWEZE tracks that window from the replies
+it receives, with 10 minutes to spare. Outside it, WhatsApp only takes an
+approved template:
+
+```json
+{
+  "to": "+250788123456",
+  "channel": ["whatsapp", "sms"],
+  "whatsapp": { "template": "order_ready", "language": "en", "params": ["A-1042"] },
+  "body": "Your order A-1042 is ready for pickup.",
+  "fallbackAfterSeconds": 120,
+  "idempotencyKey": "order-A-1042-ready"
+}
+```
+
+| `whatsapp` field | What it is |
+| --- | --- |
+| `template` | The template's name in Meta (lowercase letters, digits and `_`) |
+| `language` | The template's language code exactly as in Meta, such as `en` or `en_US`. Default `en` |
+| `params` | Texts for the template body's `{{1}}`, `{{2}}`, ... in order |
+
+- The template must be **approved** in the WhatsApp Business Account you
+  connected.
+- With a template, WhatsApp sends the template, inside the window or not.
+  `body` is what SMS sends if the message falls back; it is required whenever
+  another channel is in the list.
+- Only body parameters are filled. A template whose header or buttons need
+  parameters cannot be sent yet.
+- Without a template, `body` goes out as free-form text, and only inside the
+  window. Outside it the send moves to the next channel, or fails with
+  `409 whatsapp_window_closed` if there is none.
+
+### What WhatsApp costs
+
+WhatsApp is billed per message, once it is delivered, from the same wallet as
+SMS:
+
+| Message | Meter | Price (RWF) |
+| --- | --- | --- |
+| Marketing template | `whatsapp_marketing` | 45 |
+| Utility or authentication template, or free-form text in the window | `whatsapp_message` | 10 |
+
+The template's category in Meta decides which. A message that is never
+delivered costs nothing.
+
+## RCS
+
+<Callout type="warn" title="Not available yet">
+  RCS needs a Google RCS Business Messaging agent, which BWEZE does not have
+  yet, and no Rwandan network has launched RCS Business Messaging on record.
+  Until then `rcs` is always passed over: in a list, the next channel sends;
+  on its own, the send fails with `409 channel_not_connected`.
+</Callout>
+
+## Get a message - `GET /v1/messages/{id}`
+
+Needs `message:read`. Pass the `id` a send returned.
+
+```bash
+curl https://api.bweze.com/v1/messages/MESSAGE_ID -H "authorization: Bearer bw_sk_..."
+```
+
+```json
+{
+  "id": "...",
+  "to": "+250788123456",
+  "body": "Your order A-1042 is ready for pickup.",
+  "status": "delivered",
+  "channel": "sms",
+  "segments": 1,
+  "createdAt": "2026-11-27T09:10:00.000Z",
+  "updatedAt": "2026-11-27T09:12:04.000Z",
+  "attempts": [
+    {
+      "id": "...",
+      "channel": "whatsapp",
+      "status": "failed",
+      "errorCode": "whatsapp_131026",
+      "errorMessage": "Message undeliverable.",
+      "createdAt": "2026-11-27T09:10:00.000Z",
+      "events": [{ "status": "failed", "at": "2026-11-27T09:10:02.000Z" }]
+    },
+    {
+      "id": "...",
+      "channel": "sms",
+      "status": "delivered",
+      "createdAt": "2026-11-27T09:10:07.000Z",
+      "events": [{ "status": "delivered", "at": "2026-11-27T09:12:04.000Z" }]
+    }
+  ]
+}
+```
+
+`status`, `channel` and `segments` are the latest attempt's. `attempts` lists
+every attempt in order, each with the delivery reports it got (`events`). A
+WhatsApp `errorCode` is `whatsapp_` and Meta's error code. A message from
+[Verify](/sms/verify) shows its code masked. An `id` the token's workspace
+does not own is `404 not_found`.
+
+## Replies - `GET /v1/messages/inbound`
+
+Needs `message:read`. Messages people sent your workspace, newest first:
+
+```bash
+curl "https://api.bweze.com/v1/messages/inbound?from=0788123456&limit=50" \
+  -H "authorization: Bearer bw_sk_..."
+```
+
+```json
+{
+  "messages": [
+    {
+      "id": "...",
+      "channel": "whatsapp",
+      "from": "+250788123456",
+      "to": "...",
+      "body": "Yes, 3pm works",
+      "inReplyTo": "...",
+      "receivedAt": "2026-11-27T09:14:31.000Z",
+      "number": { "id": "...", "number": "8080", "keyword": "KLABS" }
+    }
+  ],
+  "nextCursor": "..."
+}
+```
+
+Each reply has the same fields as the `message.received`
+[webhook](/sms/webhooks#messagereceived).
+
+| Query | What it does |
+| --- | --- |
+| `from` | Only messages from this number, in any form BWEZE [accepts](#numbers). One BWEZE cannot read is `400 invalid_recipient` |
+| `q` | Only messages whose text contains these words, case ignored |
+| `numberId` | Only messages that came in on this [leased number](/sms/inbound-numbers) (its `id`) |
+| `limit` | 1 to 100, default 50 |
+| `before` | The `nextCursor` of the previous page. `nextCursor` is `null` on the last page |
+
+`to` is the number they wrote to. `number` is there only when the
+message came in on a number or keyword you [lease](/sms/inbound-numbers).
+`inReplyTo` is the `id` of the message the person replied to, when
+WhatsApp says which. Each reply also goes to your server at once as
+`message.received` on a [webhook](/sms/webhooks).
+
+In the BWEZE dashboard, **SMS › Conversations** lists everyone you messaged or
+who wrote to you, and its **Replies** tab lists replies with the same
+filters. Open a person to read the whole thread and reply on SMS or on a
+channel they wrote on.
+
+Where replies come from:
+
+- **WhatsApp**: messages to your connected number, through its webhook. Text,
+  button and list replies, and image captions arrive as `body`; other kinds of
+  message (voice notes, documents, locations) arrive with an empty `body`.
+- **SMS**: an SMS to a number or keyword you [lease](/sms/inbound-numbers) comes
+  to you. Any other reply by SMS goes to the workspace that most recently sent
+  that number an SMS, if that was within the last 24 hours. Codes from [Verify](/sms/verify) do not
+  count. A reply after that reaches no workspace, except an
+  [opt-out or opt-in](#opt-out) keyword, which goes to the workspace that last
+  sent the number an SMS within 30 days.
+
+## Lookup - `POST /v1/messages/lookup`
+
+What a number is, before you send to it. Needs `message:read`; publishable
+tokens (`bw_pk_...`) work too. Nothing is sent and nothing is charged.
+
+```bash
+curl https://api.bweze.com/v1/messages/lookup \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"to":"0788 123 456"}'
+```
+
+```json
+{ "valid": true, "e164": "+250788123456", "countryCode": "250", "type": "mobile", "operator": "mtn", "canReceiveSms": true }
+```
+
+| Field | What it is |
+| --- | --- |
+| `e164` | The number as BWEZE stores it |
+| `countryCode` | `250` for Rwanda; `null` outside it |
+| `type` | `mobile`, `fixed` (a Rwandan landline) or `unknown` (outside Rwanda) |
+| `operator` | `mtn`, `airtel`, or `null` (`079` and numbers outside Rwanda) |
+| `canReceiveSms` | `false` for landlines |
+
+A number BWEZE cannot read answers `valid: false` with a `reason` (`empty`,
+`invalid_characters`, `too_short`, `too_long` or `unknown_range`) and a
+`message` to show the person. The network is read from the prefix, not asked
+of the network, so a number moved to another network still shows its first
+one.
+
+In the BWEZE dashboard, **SMS › Send one** looks the number up as you type it, says
+too whether it opted out of your messages, and sends one SMS to it (billed like
+any message) with the same call from code beside it. It is the quickest way to
+send yourself a test.
+
+## Idempotency
+
+Sends accept an idempotency key (`Idempotency-Key` header or `idempotencyKey`
+in the body). A retry with the same key returns the original result and never
+re-sends. Reusing a key with **different** content fails with
+`409 idempotency_key_reuse_mismatch`. Use a key on every mutating call.
+
+When a message fell back to another channel, a retry with its key returns the
+latest attempt.
+
+That replay answers `200` and `replayed: true` with the message as it stands
+now: its `status` may have moved on since the first answer (to `delivered`,
+say, or `failed`). It is not checked against your balance and charges
+nothing.
+
+### Choosing a key
+
+A key names one message, and every attempt to send that message carries it.
+
+- **Make it once**, when you decide to send, before the first attempt, and
+  store it with the message. A key made inside the function that sends, from
+  the time of the attempt or a new random value, is new on every retry and
+  protects nothing.
+- **Same content** means the same recipient, in any form BWEZE
+  [accepts](#numbers), and the same text once the template is filled. A retry
+  that fills the template again with a new code is different content:
+  `409 idempotency_key_reuse_mismatch`.
+- **A new message needs a new key**, even to the same number with the same
+  text. Keys belong to the workspace and do not expire: an old key returns its
+  first message and sends nothing.
+
+The [quickstart](/sms/quickstart) keys each code by the phone number and the
+moment the code was issued (`otp-${phone}-${issued.sentAt}`). That moment does
+not change between attempts, and the next code gets a new one.
+
+### Retrying a send
+
+- **No answer.** Set a timeout on your HTTP client. When it fires, or the
+  connection drops, or your process restarts mid-send, you cannot tell whether
+  BWEZE took the message: retry with the same key. If BWEZE took it, the retry
+  returns it; if not, the retry sends it. It goes out once.
+- **An error whose retry is *Later*** on [Error codes](/api/errors),
+  such as `internal_error` or `channel_unavailable`: wait, retry with the same
+  key, wait longer each time, and give up after a few attempts. After
+  [`rate_limited`](/api/errors#rate_limited), wait until the minute is up.
+  [`whatsapp_error`](/api/errors#whatsapp_error) is the exception: retry it with a
+  new key (the next point says why).
+- **A replay that failed.** If a retry answers `replayed: true` with `status`
+  `failed`, `rejected` or `expired`, that message will not arrive, and its key
+  only ever returns it. Send it again with a new key. This is what a retry
+  gets after a send that reached the SMS gateway and failed there, or that
+  WhatsApp refused or did not answer (`whatsapp_error`,
+  `recipient_unreachable`, `whatsapp_window_closed`, `whatsapp_rejected`):
+  the WhatsApp message is marked `failed` under your key, and a retry with that
+  key returns it and sends nothing, even with `sms` added to `channel`.
+- **An error whose retry is *Never*.** The same request fails again however
+  long you wait: change the request, the token or the account first
+  ([Failure modes](#failure-modes)). A loop that retries it spends requests
+  against the rate limit and sends nothing.
+
+```js
+const LATER = new Set(["internal_error", "channel_unavailable", "core_unavailable"]);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// `key` was made once for this message, before the first attempt.
+export async function sendSms(message, key, attempts = 4) {
+  for (let i = 1; ; i++) {
+    let res;
+    try {
+      res = await fetch("https://api.bweze.com/v1/messages", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${process.env.BWEZE_API_KEY}`,
+          "content-type": "application/json",
+          "idempotency-key": key,
+        },
+        body: JSON.stringify(message),
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch (err) {
+      if (i === attempts) throw err; // no answer: it may have gone out, so retry with the same key
+      await wait(1000 * 2 ** i);
+      continue;
+    }
+    const json = await res.json();
+    if (res.ok) return json; // json.replayed with status "failed": send again with a new key
+    if (!LATER.has(json.error.code) || i === attempts) throw json.error;
+    await wait(1000 * 2 ** i);
+  }
+}
+```
+
+## Segments and billing
+
+SMS is billed **per segment**, 15 RWF each:
+
+| Encoding | Single message | Multipart |
+| --- | --- | --- |
+| GSM-7 (plain text) | 160 chars | 153 chars/segment |
+| UCS-2 (emoji, accents) | 70 chars | 67 chars/segment |
+
+A single message may be at most 10 segments (`400 message_too_long`).
+
+WhatsApp is billed **per message, once delivered**: 10 RWF, or 45 RWF for a
+marketing template ([What WhatsApp costs](#what-whatsapp-costs)).
+
+### How segments are counted
+
+An SMS goes out in one of two alphabets:
+
+- **GSM-7** is the SMS default. It has A to Z in both cases, the digits,
+  common punctuation and some accented letters: é, è, à, ù, ì, ò, ä, ö, ñ, ü
+  and a few more.
+- **UCS-2** is used as soon as one character is outside GSM-7, and then the
+  whole message is UCS-2, not just that character. Emoji do this, and so do
+  ê, â, î, ô, û, ç, curly quotes and apostrophes (’ “ ”) and the backtick. One
+  ê makes a 160-character message three segments instead of one.
+
+A message longer than one segment is split into parts, and each part carries
+a header that lets the phone put them back together. The header takes room,
+so a part holds 153 GSM-7 or 67 UCS-2 characters instead of 160 or 70: 160
+GSM-7 characters are one segment, 161 are two (153 + 8).
+
+Some characters take two places:
+
+- Ten GSM-7 characters come from its extension table: `^ { } [ ] ~ \ | €` and
+  the form feed. 159 letters and one `€` are 161 places, so two segments.
+- In UCS-2, most emoji take two places, and an emoji built from several, such
+  as a flag, takes more.
+- BWEZE never splits a two-place character across parts, so a long message
+  can take one segment more than its places divided by 153 or 67 suggest.
+
+A preview's `length` counts places, not characters. At 15 RWF a segment (less
+from a [bundle](/account/billing#sms-bundles)):
+
+| Message | Encoding | Places | Segments | Cost (RWF) |
+| --- | --- | --- | --- | --- |
+| `Your code is 482910` | GSM-7 | 19 | 1 | 15 |
+| 200 plain characters | GSM-7 | 200 | 2 (153 + 47) | 30 |
+| 159 plain characters and one `€` | GSM-7 | 161 | 2 | 30 |
+| 100 plain characters and one emoji | UCS-2 | 102 | 2 (67 + 35) | 30 |
+| 160 characters, one of them ê | UCS-2 | 160 | 3 (67 + 67 + 26) | 45 |
+
+### Keeping a message to one segment
+
+- Keep codes and alerts under 160 GSM-7 characters, without emoji. The
+  [quickstart](/sms/quickstart)'s "Your MyApp code is 481953. It expires in 5
+  minutes." is 51.
+- In French, check the accents: é and è are GSM-7, ê and ç are not.
+- Use straight quotes and apostrophes (' "). Phones and word processors often
+  put curly ones in, and one is enough to make the message UCS-2.
+- Count the filled-in text: a long name or an emoji in `data` can add a
+  segment to a template that fits.
+- Check before you send. [Preview](#preview---post-v1messagespreview) returns
+  the encoding and segments without sending, and so does **Count segments** on
+  the **SMS** page in the BWEZE dashboard.
+
+### What is billed
+
+Before a send, BWEZE holds its cost against your available balance, so two
+sends at once can never spend the same money. If the balance cannot cover it,
+the send is refused with `402 insufficient_balance`: nothing is sent and
+nothing is charged.
+
+- **Billed when the gateway takes it.** A `200` with `status: "sent"` on SMS is
+  billed for exactly the `segments` in its response.
+- **Not billed when the gateway does not take it.** The send answers with an
+  error (`500 internal_error` when it cannot be reached, `502
+  messaging_rejected` when it refuses), the message is
+  marked `failed`, the hold is released and nothing is charged.
+- **Still billed if delivery fails later.** Once the gateway has taken an SMS,
+  it stays billed even if the carrier later reports it `failed`, `rejected` or
+  `expired`.
+- **WhatsApp is billed on delivery.** Its hold becomes a charge when WhatsApp
+  reports it `delivered` or `read`. One that fails gives the hold back.
+- **Each attempt is billed on its own channel.** A message that fell back
+  costs what each attempt that went out costs, by the rules above.
+- **Never billed twice for a retry.** A retry with an idempotency key that was
+  already used returns the first result and charges nothing.
+
+## Preview - `POST /v1/messages/preview`
+
+Same `body` or `template` + `data`, no send, no charge. Returns
+`{ encoding, segments, length }` - call it to show the SMS cost before
+sending. Needs `message:read`; publishable tokens work too.
+
+Call it in your tests too, with each template's longest data, so a change
+that adds a segment fails the build. A preview is never refused for its
+length: one over 10 segments would get `400 message_too_long` as a send.
+
+## Opt-out
+
+A message that is just one of these words opts the number out:
+**STOP**, **STOPALL**, **UNSUBSCRIBE**, **CANCEL**, **END**, **QUIT**,
+*hagarika*, *guhagarara* or *hangana*. One that is just **START**,
+**UNSTOP**, **SUBSCRIBE** or *tuma* opts it back in.
+
+Case, spaces and punctuation around the word do not matter: "STOP", "Stop."
+and " stop! " all count. Anything more is an ordinary reply: "Cancel my
+order", "End of the month?" or "Stop calling at night" opt nobody out, and
+"Yego" (yes) is an answer, not an opt-in.
+
+- **On SMS**, the sender is shared, so the keyword applies to one workspace:
+  the one the reply goes to (the last to send the number an SMS within 24
+  hours), or, if none did, the last to send it an SMS within 30 days. Other
+  workspaces that messaged the number are not affected.
+- **On WhatsApp**, it opts the number out of the workspace whose number it
+  wrote to.
+
+Under **SMS › Settings › Opt-outs** in the BWEZE dashboard you can search the
+list, add or remove a number, and import up to 10,000 numbers at once from
+another list (pasted, or a CSV whose first column is the number).
+
+An opt-out covers every channel. Sends to opted-out numbers return
+`409 recipient_opted_out` - respect it, never loop. The message itself still
+arrives as a [reply](#replies---get-v1messagesinbound), and its
+`message.received` webhook says `optOut: true` (or `false` for an opt-in).
+
+## Failure modes
+
+Branch on the error's `code`, never on its `message`.
+
+- No answer (a timeout or a dropped connection) - retry with the same
+  idempotency key ([Retrying a send](#retrying-a-send)).
+- [`400 invalid_recipient`](/api/errors#invalid_recipient),
+  [`400 not_mobile`](/api/errors#not_mobile) - BWEZE cannot send SMS to that
+  number ([Numbers](#numbers)). Ask the person to correct it, or check it
+  first with [Lookup](#lookup---post-v1messageslookup).
+- [`400 empty_body`](/api/errors#empty_body) - `body`, or `template` with its
+  `data`, gave no text.
+- [`400 message_too_long`](/api/errors#message_too_long) - more than 10 segments.
+  Shorten it, and [preview](#preview---post-v1messagespreview) it before you
+  send ([How segments are counted](#how-segments-are-counted)).
+- `402 insufficient_balance` - the SMS wallet can't cover this send. Top up; do
+  not retry blindly. Only a workspace owner can top up, in the BWEZE dashboard (a
+  token cannot), or turn on [auto reload](/account/billing#auto-reload). Send again
+  after the top-up.
+- [`502 messaging_rejected`](/api/errors#messaging_rejected) - the SMS gateway refused
+  the message; `message` says why. It is marked `failed` and nothing is
+  charged. Fix the cause before you send it again, with a new key.
+- `409 recipient_opted_out` - do not retry. Record it and reach the person
+  another way; it lasts until they text an [opt-in](#opt-out) word such as
+  START or *tuma*.
+- [`409 idempotency_key_reuse_mismatch`](/api/errors#idempotency_key_reuse_mismatch) -
+  the key was already used with different content. Fix how keys are made
+  ([Choosing a key](#choosing-a-key)).
+- `409 channel_not_connected` - connect the number under **SMS ›
+  Channels**, or add `sms` after it in `channel`.
+- `409 whatsapp_window_closed` - send a `whatsapp.template`, or add `sms`
+  after `whatsapp`, with a new idempotency key: when WhatsApp itself refused
+  the message, it is marked `failed` under the old key, and a retry with that
+  key returns it and sends nothing, even with `sms` added
+  ([Retrying a send](#retrying-a-send)).
+- `422 recipient_unreachable` - the number is not on WhatsApp. Add `sms` after
+  `whatsapp` and send with a new idempotency key, for the same reason.
+- [`503 whatsapp_error`](/api/errors#whatsapp_error) - WhatsApp did not answer, or
+  refused. Send it again later with a new idempotency key, for the same
+  reason. If it keeps failing, connect the number again (its access token may
+  have expired).
+- `503 channel_unavailable` - the channel cannot send just now. Retry later
+  with the same idempotency key, or add a fallback channel.
+- [`rate_limited`](/api/errors#rate_limited) - more than 300 requests in a minute
+  on this token. Wait until the minute is up.
+- Token errors, such as [`token_expired`](/api/errors#token_expired) or
+  [`token_permission_denied`](/api/errors#token_permission_denied) - none succeeds
+  on a retry: change the token or use another ([API tokens](/account/api-tokens#errors)).
+  Sending needs `message:send`; previews need `message:read`.
+- [`500 internal_error`](/api/errors#internal_error) - retry later with the same
+  key. When the SMS gateway could not be reached, the answer is also a `500`,
+  but the message is already marked `failed` and nothing is charged
+  ([What is billed](#what-is-billed)): the retry returns that failed message,
+  so send it again with a new key. With no gateway connected at all, a send is
+  queued instead (`202`, `status: "queued"`). If it keeps happening, write to hello@bweze.com with the time and the
+  request.
+- Carrier failover is automatic: if a carrier bind is down, sends route
+  through the surviving carrier.
+
+Every code is on [Error codes](/api/errors#messaging).
+
+### A message that ends in failed
+
+An error comes back in the answer to the send. A message can also fail later:
+one that answered `200` with `status: "sent"`, or `202` with
+`status: "queued"`, can still end `failed`, `rejected` or `expired`, and it
+will not arrive. The `rejected` status is not the `messaging_rejected` error:
+the error is the gateway refusing the send, in the answer to your request; the
+status comes later, from a carrier's delivery receipt. An SMS the gateway took
+stays billed ([What is billed](#what-is-billed)).
+
+- **Watch for it**: take the `message.status`
+  [webhook](/sms/webhooks#messagestatus),
+  or read [`GET /v1/messages/{id}`](#get-a-message---get-v1messagesid) with the
+  `id` the send returned.
+- **Send it again as a new message, with a new key.** A retry with the old key
+  returns the failed message and sends nothing.
+- **Let the person ask again.** A sign-in screen should offer a new code after
+  a short wait; the [quickstart](/sms/quickstart) makes resends wait 60 seconds.
+
+### Retries
+
+BWEZE can send a failed SMS again for you. Under **SMS › Settings** in the BWEZE
+dashboard, set how many times (0 to 5; 2 by default) and how long to wait
+between tries (60 to 3,600 seconds; 5 minutes by default). An SMS whose
+delivery report says `failed`, `rejected` or `expired` is sent again after
+that wait, until it is delivered or the retries run out.
+
+Retries are free: they are never billed. Each one shows as a later attempt of
+the same message in [`GET /v1/messages/{id}`](#get-a-message---get-v1messagesid),
+marked `"retry": true`, and the message keeps its `id`. SMS sent with a
+[fallback channel](#channels-and-fallback) and [Verify](/sms/verify) codes are not
+retried: the fallback, or a new code, does that job.

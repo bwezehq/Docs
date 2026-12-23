@@ -1,0 +1,177 @@
+---
+title: API reference
+description: Every /v1 endpoint of api.bweze.com - base URL, auth, the permission each one needs, rate limits, idempotency and errors.
+icon: Braces
+---
+
+Everything the dashboard and the CLI do goes through one REST API:
+
+```bash
+curl https://api.bweze.com/v1/me -H "authorization: Bearer bw_sk_..."
+```
+
+Every endpoint has its own page, with its parameters, body, responses and an
+example: follow the links in the tables below. They are made from the OpenAPI
+3.1 spec the API serves at
+[`https://api.bweze.com/v1/openapi.json`](https://api.bweze.com/v1/openapi.json),
+which you can also give to a client generator.
+
+## Conventions
+
+- **Base URL**: `https://api.bweze.com`. Every path starts with `/v1`.
+- **Auth**: `Authorization: Bearer <token>`. Secret tokens (`bw_sk_...`) work
+  everywhere; publishable tokens (`bw_pk_...`) only read, and only where an
+  endpoint says so (today: `GET /v1/domains/rw/{name}`,
+  `POST /v1/messages/preview` and `POST /v1/messages/lookup`). Every endpoint below
+  also needs the token to hold the permission listed, on the resource it
+  touches. See [API tokens](/account/api-tokens).
+- **Bodies** are JSON: send `content-type: application/json`.
+- **Money** is in RWF minor units in fields that end in `Minor`
+  (`priceMinor: 18000` is 18,000 RWF).
+- **Lists** return the whole set. The exceptions take query parameters: job
+  runs (`?limit=`, 1-200, default 50), a job's log lines (`?after=<line id>`,
+  up to 2,000 at a time), analytics (`?days=`, 1-90, default 30) and replies
+  (`GET /v1/messages/inbound`: `?limit=`, 1-100, default 50, and `?before=`
+  the previous page's `nextCursor`).
+- **Rate limit**: 300 requests a minute per token. Over that, requests fail
+  with `rate_limited` until the minute is up.
+- **Idempotency**: `POST /v1/messages` takes an `Idempotency-Key` header (or
+  `idempotencyKey` in the body). A retry with the same key returns the first
+  result with `replayed: true` and charges nothing; the same key with
+  different content is `409 idempotency_key_reuse_mismatch`.
+
+## Errors
+
+Every error has the same shape. Branch on `code`; `message` is for people.
+
+```json
+{
+  "error": {
+    "code": "insufficient_balance",
+    "message": "This message costs 15 RWF; available balance is 0. Top up to send.",
+    "docs": "https://docs.bweze.com/errors/insufficient_balance"
+  }
+}
+```
+
+The [error codes](/api/errors) page lists every code, its status and whether
+a retry can help.
+
+## Account
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`GET /v1/me`](/api/account/get-me) | any secret token | The token's workspace, owner, permissions, resources and expiry ([API tokens](/account/api-tokens#check-a-token)) |
+| [`GET /v1/ping`](/api/account/ping) | any secret token | Whether a token works, and whose it is |
+| [`POST /v1/oidc/exchange`](/api/account/exchange-ci-token) | none | Trade a GitHub Actions job's ID token for a 15-minute token, with no stored secret |
+| [`GET /v1/pricing`](/api/account/get-pricing) | none | The published price list, current and scheduled, in RWF ([Pricing](/account/pricing)) |
+
+## Projects and Terminal
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`GET /v1/projects`](/api/projects/list-projects) | `deployment:read` | Projects the token can see |
+| [`POST /v1/projects`](/api/projects/create-project) | `deployment:create` | Create a project: `name`, `type` (`frontend` or `backend`). Not for tokens limited to some projects |
+| [`GET /v1/projects/{id}`](/api/projects/get-project) | `deployment:read` | One project |
+| [`GET /v1/projects/{id}/analytics`](/api/projects/project-analytics) | `deployment:read` | Traffic for the last `?days=` days |
+| [`POST /v1/projects/{id}/exec`](/api/projects/exec-command) | `terminal:exec` | Run one command in the running container: `command` ([Terminal](/deploy/projects#terminal---post-v1projectsidexec)) |
+
+## Services and jobs
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`GET /v1/projects/{id}/services`](/api/services/list-project-services) | `deployment:read` | The project's services |
+| [`GET /v1/services/{id}`](/api/services/get-service) | `deployment:read` | One service |
+| [`PATCH /v1/services/{id}`](/api/services/update-service) | `deployment:update` | `port`, `start_command`, `pre_deploy_command`, `cron_schedule`, `cron_timeout_seconds`, `sleep_after_minutes` ([Services](/deploy/services)) |
+| [`GET /v1/services/{id}/jobs`](/api/services/list-job-runs) | `deployment:read` | Job and cron runs, newest first |
+| [`POST /v1/services/{id}/jobs`](/api/services/run-job) | `terminal:exec` | Run a command once on the live release: `command`, `timeout_seconds` (60-43,200, default 3,600) ([Jobs](/deploy/jobs)) |
+| [`GET /v1/services/{id}/jobs/{jobId}`](/api/services/get-job-run) | `deployment:read` | One run and its log lines after `?after=` |
+| [`POST /v1/services/{id}/jobs/{jobId}/cancel`](/api/services/cancel-job-run) | `terminal:exec` | Stop a run |
+
+## Scheduled URLs and the firewall
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`GET /v1/projects/{id}/cron`](/api/cron-and-firewall/list-cron-jobs) | `deployment:read` | Scheduled URL calls |
+| [`POST /v1/projects/{id}/cron`](/api/cron-and-firewall/create-cron-job) | `deployment:create` | Call `target_url` on `schedule`: `name`, `schedule`, `target_url` |
+| [`PATCH /v1/cron/{id}`](/api/cron-and-firewall/set-cron-enabled) | `deployment:update` | Turn one on or off: `enabled` |
+| [`DELETE /v1/cron/{id}`](/api/cron-and-firewall/delete-cron-job) | `deployment:delete` | Delete one |
+| [`GET /v1/projects/{id}/firewall`](/api/cron-and-firewall/list-firewall-rules) | `deployment:read` | Firewall rules |
+| [`POST /v1/projects/{id}/firewall`](/api/cron-and-firewall/create-firewall-rule) | `deployment:create` | Allow or block a range: `action` (`allow` or `block`), `cidr`, `note` |
+| [`DELETE /v1/firewall/{id}`](/api/cron-and-firewall/delete-firewall-rule) | `deployment:delete` | Delete a rule |
+
+## Blueprints
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`GET /v1/projects/{id}/blueprint`](/api/blueprints/list-blueprint-runs) | `deployment:read` | The project's blueprint runs, newest first |
+| [`POST /v1/projects/{id}/blueprint`](/api/blueprints/run-blueprint) | `deployment:read` to plan, `deployment:update` with `apply: true` | Plan a `bweze.json`, or apply it: `blueprint`, `apply`, `repo`, `branch` ([Blueprints](/deploy/blueprints)) |
+
+## Backends
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`GET /v1/backends`](/api/backends/list-backends) | `backend:read` | The workspace's backends |
+| [`POST /v1/backends`](/api/backends/create-backend) | `backend:create` | Create one: `name` (2-31 lowercase letters, digits and hyphens). Not for tokens limited to some backends |
+| [`GET /v1/backends/{id}`](/api/backends/get-backend) | `backend:read` | One backend and whether it is running |
+| [`POST /v1/backends/{id}/deploy`](/api/backends/deploy-backend) | `backend:create` | Start or restart it |
+| [`GET /v1/backends/{id}/keys`](/api/backends/get-backend-keys) | `backend:create` | Its URL, anon and service-role keys, and Postgres password |
+| [`DELETE /v1/backends/{id}`](/api/backends/delete-backend) | `backend:delete` | Delete it and its data: `confirm` must be the backend's name |
+
+See [Backends](/deploy/backends).
+
+<span id="sms" />
+
+## Messaging
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`POST /v1/messages`](/api/messages/send-message) | `message:send` | Send: `to`, `body` or `template` + `data`, `channel`, `whatsapp`, `fallbackAfterSeconds`, `idempotencyKey`. SMS is charged per segment, WhatsApp per delivered message ([Messaging](/sms/messaging)) |
+| [`POST /v1/messages/preview`](/api/messages/preview-message) | `message:read`, publishable tokens too | Encoding and segment count, without sending or charging |
+| [`GET /v1/messages/{id}`](/api/messages/get-message) | `message:read` | A message, its status and every attempt it made ([Get a message](/sms/messaging#get-a-message---get-v1messagesid)) |
+| [`GET /v1/messages/inbound`](/api/messages/list-inbound-messages) | `message:read` | Replies people sent the workspace, newest first: `?from=`, `?limit=`, `?before=` ([Replies](/sms/messaging#replies---get-v1messagesinbound)) |
+| [`POST /v1/messages/lookup`](/api/messages/lookup-number) | `message:read`, publishable tokens too | Whether `to` is a valid number, mobile or landline, and its network. Free |
+
+Webhooks for delivery reports, replies and Verify are set up in the BWEZE dashboard:
+see [Messaging webhooks](/sms/webhooks).
+
+## Verify
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`POST /v1/verify`](/api/verify/start-verification) | `message:send` | Send a one-time code: `to`, `appId`, `appName`, `locale`, `channel`, `codeLength` ([Verify](/sms/verify)) |
+| [`POST /v1/verify/check`](/api/verify/check-verification) | `message:send` | Check a code: `id` (or `to` and `appId`) and `code` |
+| [`GET /v1/verify/{id}`](/api/verify/get-verification) | `message:read` | One verification and its status |
+| [`POST /v1/verify/{id}/cancel`](/api/verify/cancel-verification) | `message:send` | Cancel a pending verification |
+
+## Domains
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`GET /v1/domains/search?q=`](/api/domains/search-domains) | `dns:read` | Availability and first-year price |
+| [`GET /v1/domains/rw/{name}`](/api/domains/check-rw-domain) | `dns:read`, publishable tokens too | Is a `.rw` name free |
+| [`GET /v1/projects/{id}/register-domain`](/api/domains/list-project-registrations) | `dns:read` | The project's purchases and transfers. With `dns:create` (and, for a token limited to certain projects, this one), also the workspace's saved owner as `registrant` ([Domains](/domains/register#buy-a-domain---post-v1projectsidregister-domain)) |
+| [`POST /v1/projects/{id}/register-domain`](/api/domains/buy-project-domain) | `dns:create` | Buy a domain for the project from the Domains wallet: `domain`, `years`, `registrant`, `privacy` ([Domains](/domains/register#buy-a-domain---post-v1projectsidregister-domain)) |
+| [`GET /v1/registrations`](/api/domains/list-registrations) | `dns:read` | The workspace's purchases and transfers, newest first; `?projectId=` for one project's |
+| [`POST /v1/registrations`](/api/domains/buy-domain) | `dns:create` | Buy a domain, for a project or not: `domain`, `years`, `projectId`, `registrant`, `privacy` |
+| [`POST /v1/registrations/transfers`](/api/domains/transfer-domain) | `dns:create` | Transfer a domain in from another registrar: `domain`, `authCode`, `projectId`, `registrant`, `privacy` ([Domains](/domains/transfer#transfer-a-domain-in---post-v1registrationstransfers)) |
+| [`GET /v1/registrations/registrant`](/api/domains/get-registrant) | `dns:create` | The workspace's saved domain owner, or `null` ([Domains](/domains/register#buy-a-domain---post-v1projectsidregister-domain)); a token needs no project or zone limit |
+| [`PUT /v1/registrations/registrant`](/api/domains/save-registrant) | `dns:create` | Save new owner details for future purchases: `registrant` |
+| [`GET /v1/registrations/{id}`](/api/domains/get-registration) | `dns:read` | One purchase or transfer, and its latest notices |
+| [`PATCH /v1/registrations/{id}`](/api/domains/update-registration) | `dns:update` | `autoRenew`, `privacy` ([WHOIS privacy](/domains/register#whois-privacy)) |
+| [`POST /v1/registrations/{id}/renew`](/api/domains/renew-registration) | `dns:update` | Renew a registered domain from its expiry: `years` ([Domains](/domains/register#renew-a-domain---post-v1registrationsidrenew)) |
+| [`GET /v1/projects/{id}/domains`](/api/domains/list-project-domains) | `dns:read` | The project's custom domains |
+| [`POST /v1/projects/{id}/domains`](/api/domains/connect-project-domain) | `dns:create` | Connect a domain you own, or a `*.bweze.app` name: `domain` |
+| [`POST /v1/domains/{id}/verify`](/api/domains/verify-domain) | `dns:read` | Check its DNS records again |
+| [`DELETE /v1/domains/{id}`](/api/domains/delete-domain) | `dns:delete` | Detach it from the project |
+
+## DNS
+
+| Endpoint | Permission | What it does |
+| --- | --- | --- |
+| [`GET /v1/dns/zones`](/api/dns/list-dns-zones) | `dns:read` | Zones hosted on BWEZE's nameservers |
+| [`POST /v1/dns/zones`](/api/dns/create-dns-zone) | `dns:create` | Add a zone: `zone`. Not for tokens limited to some zones |
+| [`GET /v1/dns/zones/{zone}`](/api/dns/get-dns-zone) | `dns:read` | A zone and its record sets |
+| [`DELETE /v1/dns/zones/{zone}`](/api/dns/delete-dns-zone) | `dns:delete` | Delete a zone |
+| [`POST /v1/dns/zones/{zone}/records`](/api/dns/put-dns-records) | `dns:update` | Set a record set: `name`, `type`, `ttl`, `records` ([DNS](/domains/dns)) |
+| [`DELETE /v1/dns/zones/{zone}/records`](/api/dns/delete-dns-records) | `dns:delete` | Delete a record set: `name`, `type` |

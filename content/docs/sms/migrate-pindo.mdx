@@ -1,0 +1,83 @@
+---
+title: Moving from Pindo
+description: Point your Pindo SMS code at BWEZE by changing the base URL and the token. Every endpoint it calls, its merge tags and its answers, mapped.
+icon: Replace
+---
+
+BWEZE answers Pindo's SMS endpoints with Pindo's request bodies and Pindo's
+answer shapes, so code written for Pindo keeps working. Change two things:
+
+1. The base URL: `https://api.pindo.io` becomes `https://api.bweze.com`.
+2. The token: a BWEZE secret token (`bw_sk_...`, see [API tokens](/account/api-tokens))
+   with `message:send` (and `message:read` for the reads). It goes in the same
+   header: `Authorization: Bearer bw_sk_...`.
+
+```bash
+curl https://api.bweze.com/v1/sms/ \
+  -H "Authorization: Bearer $BWEZE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"to": "+250788123456", "text": "Hello from BWEZE", "sender": "KIGALILABS"}'
+```
+
+## Before you switch
+
+- **Sender IDs.** A sender ID you used on Pindo has to be registered again on
+  BWEZE before messages go out under it. Until then leave `sender` out and the
+  workspace's default sender is used.
+- **Money.** Amounts in the answers (`item_price`, `total_cost`,
+  `remaining_balance`) are in RWF, the currency of the BWEZE SMS wallet, and
+  each answer says `"currency": "RWF"`. Top up the SMS wallet or buy a bundle
+  under **Billing** first.
+- **Contacts.** Export them from Pindo as CSV and import the file under
+  **SMS › Contacts** (or [`POST /v1/contacts/import`](/sms/contacts#import---post-v1contactsimport)).
+  The report lists every row that was not imported, and why.
+
+## Endpoints
+
+| Pindo | BWEZE answers with | BWEZE's own API |
+| --- | --- | --- |
+| `POST /v1/sms/` `{ to, text, sender }` | `201 { sms_id, to, status, item_count, item_price, total_cost, remaining_balance, self_url, report_id, currency }` | [`POST /v1/messages`](/sms/messaging) |
+| `POST /v1/sms/bulk` `{ recipients: [{ phonenumber, name }], text, sender }` | `201 { count, total, status, item_price, total_cost, remaining_balance, bulk_id, self_url, skipped, currency }` | [`POST /v1/messages/bulk`](/sms/bulk) |
+| `GET /v1/sms/{id}` | `{ sms_id, to, sender, text, item_count, status, dlr_status, created_at, modified_at, self_url }` | [`GET /v1/messages/{id}`](/sms/messaging#get-a-message---get-v1messagesid) |
+| `GET /v1/sms/inbounds?page=&per_page=` | `{ inbound_sms: [...], pages: { page, pages, per_page, total, next_url, ... } }` | [`GET /v1/messages/inbound`](/sms/messaging#replies---get-v1messagesinbound) |
+| `POST /v1/sms/verify` `{ number, brand }` | `{ request_id, status, expires_at, item_price, remaining_balance, message, currency }` | [`POST /v1/verify`](/sms/verify) |
+| `POST /v1/sms/verify/check` `{ request_id, code }` | `{ message: "success", request_id, status }`, or `400` with `attempts_left` | [`POST /v1/verify/check`](/sms/verify) |
+| `GET /v1/sms/verify/status/{id}` | `{ request_id, status, number, sends, created_at, expires_at }` | [`GET /v1/verify/{id}`](/sms/verify) |
+| `PUT /v1/sms/verify/cancel/{id}` | `{ message: "success", request_id, status }` | [`POST /v1/verify/{id}/cancel`](/sms/verify) |
+
+`dlr_status` uses Pindo's words: `DELIVRD`, `ACCEPTD` (taken by the network,
+no receipt yet), `ENROUTE`, `UNDELIV`, `REJECTD` and `EXPIRED`.
+
+A bulk send answers at once, as Pindo's does, and BWEZE sends it over the next
+seconds. Its `self_url` is the bulk send on BWEZE's own API, with its progress.
+Repeated numbers, invalid numbers, landlines and people who opted out are not
+sent to and are counted in `skipped`.
+
+## Merge tags
+
+Pindo's `@contact.name` and BWEZE's `{{contact.name}}` both work, in bulk sends
+and campaigns. In a Pindo bulk send each recipient's `name` fills
+`@contact.name` and `@contact.first_name`. See
+[Merge tags](/sms/contacts#merge-tags) for the rest.
+
+## Errors
+
+A number BWEZE cannot send to answers `409`, as Pindo does:
+
+| Message | When |
+| --- | --- |
+| `Wrong phone number format.` | Not a phone number (`invalid_recipient`) |
+| `Number is from an unsupported telco.` | A landline (`not_mobile`) |
+| `Number is from an unsupported country.` | Outside the countries your workspace sends to (`country_not_allowed`) |
+
+Every error also carries BWEZE's `error: { code, message, docs }`, so you can
+move to the [error codes](/api/errors) as you go. An empty wallet answers `402
+insufficient_balance`.
+
+## Then
+
+The Pindo endpoints stay. When you have time, BWEZE's own API gives you more:
+[channels and fallback](/sms/messaging#channels-and-fallback) to WhatsApp,
+[idempotency keys](/sms/messaging#idempotency), [webhooks](/sms/webhooks)
+signed with a secret, [campaigns](/sms/campaigns), and the typed SDK
+(`npm i @bweze/sms`).

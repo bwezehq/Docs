@@ -1,0 +1,180 @@
+---
+title: Deploy quickstart
+description: Go from a template to a live app on bweze.app - install the CLI, create a to-do app with its Postgres backend, deploy it from GitHub and give it a name.
+icon: Rocket
+---
+
+You'll create a small Next.js to-do app with its own Postgres
+[backend](/deploy/backends), run it on your computer, then deploy it from
+GitHub and open it at a public `bweze.app` address.
+
+Looking for the SMS tutorial that used to be here? It is the
+[SMS quickstart](/sms/quickstart).
+
+## Before you start
+
+- A BWEZE account with a workspace. BWEZE is in alpha: a new account waits on
+  the waitlist until we let it in. Sign up in the
+  [BWEZE dashboard](dashboard:/).
+- [Node.js](https://nodejs.org) 22.22 or later (20.20 or later also works on
+  the 20 line), and a GitHub account.
+- Money in the [Deploy wallet](/account/billing#top-up). The backend is not in
+  the free allowance: its memory is about 33 RWF an hour while it runs. You
+  can [delete it](#clean-up) when you're done.
+
+## Create and deploy the app
+
+<Steps>
+<Step>
+
+### Install the CLI
+
+```npm
+npm install -g bweze
+```
+
+Check it with `bweze --version`.
+
+</Step>
+<Step>
+
+### Sign in
+
+In the BWEZE dashboard, open **Manage workspace › API tokens** and create a
+token from the **Deploy from CI** template. It can create backends and deploy
+apps. Copy the `bw_sk_...` secret: it is shown once. Then:
+
+```bash
+bweze login     # paste the token when it asks
+bweze whoami    # the workspace the CLI now acts on
+```
+
+</Step>
+<Step>
+
+### Create the app from a template
+
+```bash
+bweze create --template todo
+```
+
+The CLI asks for a name and a folder. It creates the backend, downloads the
+[template](/deploy/templates), writes the backend's URL and anon key to
+`.env.local`, creates the `todo` table and installs the dependencies.
+
+When it asks **Would you like to deploy now?**, answer **No**. That step does
+not work on backends hosted by BWEZE yet; you deploy from GitHub below.
+
+</Step>
+<Step>
+
+### Run it on your computer
+
+```npm
+cd my-app
+npm run dev
+```
+
+Replace `my-app` with your folder. Open
+[http://localhost:3000](http://localhost:3000) and add a to-do: it is saved in
+your backend's Postgres.
+
+</Step>
+<Step>
+
+### Push it to GitHub
+
+Create an empty repository on GitHub, then push the folder to it:
+
+```bash
+git init -b main
+git add .
+git commit -m "First version"
+git remote add origin https://github.com/YOU/my-app.git
+git push -u origin main
+```
+
+`.env.local` stays on your computer: the template's `.gitignore` leaves it out.
+
+</Step>
+<Step>
+
+### Deploy it
+
+1. In the dashboard, open **[Deployments](dashboard:/dashboard/deploy)**. Under
+   **Import Git repository**, paste a public repository's address and choose
+   **Import**. For a private repository, choose **Connect GitHub** first
+   ([Private repos](/deploy/git#private-repos)), then import it from the list.
+2. In **Configure project**, keep the service type **Web service** and the
+   framework preset **Auto-detect**.
+3. In **Environment variables**, paste the two lines from your `.env.local`:
+
+   ```bash
+   NEXT_PUBLIC_BWEZE_URL=https://my-app-1a2b3c4d.bweze.app
+   NEXT_PUBLIC_BWEZE_ANON_KEY=anon_...
+   ```
+
+4. Choose **Deploy**.
+
+BWEZE clones the repository, builds it and starts it. The build log streams
+while it runs.
+
+</Step>
+<Step>
+
+### Open it
+
+When the deploy says it succeeded, choose **Visit site**. The app is live at
+`https://<name>-<id>.bweze.app`, over HTTPS.
+
+If you connected GitHub, every push to `main` now ships a new release.
+Otherwise, choose **Redeploy** to ship the latest commit.
+
+</Step>
+<Step>
+
+### Give it a name
+
+Open the project's **Domains** page in the dashboard, choose **Add Domain** and
+enter a free `bweze.app` name, such as `my-app.bweze.app`. It needs no DNS
+records and works at once.
+
+On a paid plan, a domain of your own, such as `app.example.com`, can be
+connected and verified now, but does not serve yet: see
+[Connect a domain you own](/domains/connect). To buy one, see the
+[Domains quickstart](/domains/quickstart).
+
+</Step>
+</Steps>
+
+<Callout type="warn" title="Before you use it for real">
+  The template's table has no row-level security, so anyone with the anon key
+  can read and change every row. Turn it on and add policies first.
+</Callout>
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `token_permission_denied` | The token was made without the permission. Create one from the **Deploy from CI** template and run `bweze login` again |
+| `plan_limit` | The Free plan has room for one project and one backend. Delete one, or [choose another plan](/account/billing#plans-and-usage-credit) |
+| `insufficient_balance` | The Deploy wallet is below zero. [Top up](/account/billing#top-up) |
+| The build fails | The build log says why. Run `npm run build` on your computer to see the same error |
+| The page loads but the list does not | The two environment variables are missing or wrong. Fix them on the service, then redeploy: they are read when the app is built |
+
+Every code is on [Error codes](/api/errors).
+
+## Clean up
+
+To stop paying for the example, open the project in the dashboard and choose
+**Remove deployment**, then open the backend and choose **Delete backend**.
+Deleting the backend deletes its data.
+
+## Next
+
+- [Deploy from Git](/deploy/git): your own repository, previews for pull
+  requests, rollbacks and logs.
+- [Environment variables](/deploy/environment): change them without editing
+  code.
+- [Next.js guide](/deploy/frameworks/nextjs): use the backend from your own app.
+- [CLI](/cli): everything `bweze` can do.

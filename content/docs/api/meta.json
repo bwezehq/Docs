@@ -1,0 +1,21 @@
+{
+  "title": "API reference",
+  "description": "Every /v1 endpoint",
+  "icon": "Braces",
+  "root": true,
+  "pages": [
+    "index",
+    "errors",
+    "---Endpoints---",
+    "account",
+    "projects",
+    "services",
+    "cron-and-firewall",
+    "blueprints",
+    "backends",
+    "messages",
+    "verify",
+    "domains",
+    "dns"
+  ]
+}

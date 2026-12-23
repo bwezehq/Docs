@@ -1,0 +1,119 @@
+---
+title: MCP and agent skills
+description: Connect Claude Code, Cursor, Codex and other coding agents to BWEZE with bweze mcp, and teach them BWEZE with bweze skills install.
+icon: Plug
+---
+
+Two commands get a coding agent working on your BWEZE project:
+
+```bash
+npx bweze login
+npx bweze link --project-id <id>   # in your app's folder
+npx bweze mcp install              # the MCP server, in each agent's config
+npx bweze skills install           # the BWEZE skills, in each agent's skills folder
+```
+
+`bweze create` links the folder and installs the skills for you
+([Starter templates](/deploy/templates)).
+
+## The MCP server
+
+`bweze mcp` is an [MCP](https://modelcontextprotocol.io) server on stdio,
+built into the CLI. Agents start it with `npx -y bweze mcp`. It acts with your
+`bweze login` session on the project linked in `.bweze/project.json`, through
+the same API calls the CLI commands make.
+
+| Tools | What they do |
+| --- | --- |
+| `fetch-docs`, `fetch-sdk-docs` | Read the backend's own docs (`/api/docs`) |
+| `list-projects`, `get-project`, `get-anon-key`, `get-backend-metadata` | The workspace's projects and the linked backend |
+| `run-raw-sql`, `list-tables`, `get-table-schema`, `list-migrations`, `apply-migration` | The database, and its migration history |
+| `query-records`, `insert-records`, `update-records`, `delete-records` | Rows through the REST API |
+| `list-buckets`, `create-bucket`, `delete-bucket`, `list-objects`, `upload-object`, `download-object` | Storage |
+| `list-functions`, `get-function`, `create-function`, `update-function`, `delete-function`, `invoke-function` | Edge functions |
+| `list-secrets`, `get-secret`, `add-secret`, `update-secret`, `delete-secret` | Secrets |
+| `create-deployment`, `list-deployments`, `get-deployment`, `get-container-logs` | Deployments and logs |
+| `sms-*` | [SMS](/sms/messaging) and [Verify](/sms/verify): preview, send, look up, codes |
+| `domains-*`, `dns-*` | [Domains](/domains) and [DNS](/domains/dns): search, register, renew, zones, records |
+
+Tools that delete data or spend money run only when the agent passes
+`confirm: true`: SQL or a migration that drops, truncates, deletes or
+rewrites data, deleting records, buckets, functions, secrets, zones and DNS
+records, sending SMS or a verification code, and buying or renewing a domain.
+Without it they explain what the call would do, so the agent can ask you
+first.
+
+To serve another folder's project, pass `--project-dir <path>`.
+
+## Add it to your agents
+
+```bash
+npx bweze mcp install                          # every agent found on this machine
+npx bweze mcp install --client cursor codex    # just these
+npx bweze mcp install --dry-run                # show what would change
+```
+
+It adds a `bweze` server to each config and leaves the other servers there
+alone; running it again changes nothing.
+
+| `--client` | Agent | Config it writes |
+| --- | --- | --- |
+| `claude-code` | Claude Code | `.mcp.json` |
+| `claude-desktop` | Claude Desktop | `claude_desktop_config.json` (global) |
+| `cursor` | Cursor | `.cursor/mcp.json` |
+| `windsurf` | Windsurf | `~/.codeium/windsurf/mcp_config.json` (global) |
+| `cline` | Cline | `cline_mcp_settings.json` in VS Code's global storage (global) |
+| `vscode` | VS Code (Copilot) | `.vscode/mcp.json` |
+| `codex` | Codex | `~/.codex/config.toml` (global) |
+| `gemini` | Gemini CLI | `.gemini/settings.json` |
+| `kiro` | Kiro | `.kiro/settings/mcp.json` |
+| `trae` | Trae | Trae's `mcp.json` (global) |
+| `qwen` | Qwen Code | `.qwen/settings.json` |
+| `roo` | Roo Code | `.roo/mcp.json` |
+
+Paths without `~` are in the current folder. A global config serves every
+folder, so when you run `mcp install` in a linked folder, the entry it writes
+there carries `--project-dir` pointing at it.
+
+### By hand
+
+Any MCP client can run it. In the usual JSON shape:
+
+```json
+{
+  "mcpServers": {
+    "bweze": { "command": "npx", "args": ["-y", "bweze", "mcp"] }
+  }
+}
+```
+
+## Skills
+
+```bash
+npx bweze skills install                         # every agent found on this machine
+npx bweze skills install --agent claude-code     # just this one
+npx bweze skills install --dry-run
+```
+
+Skills are instructions an agent loads when a task needs them. The CLI ships
+four, so nothing is downloaded:
+
+| Skill | Teaches |
+| --- | --- |
+| `bweze` | App code with `@bweze/platform`: database, auth, storage, functions, AI, realtime, email, payments |
+| `bweze-cli` | Everything done through the `bweze` CLI: projects, SQL, migrations, policies, functions, deployments, domains, secrets, SMS |
+| `bweze-debug` | Finding why something fails (HTTP errors, auth, row-level security, slow queries), and pre-launch audits |
+| `bweze-integrations` | Third-party sign-in (Better Auth, Clerk, Auth0, WorkOS, Kinde, Stytch) bridged to row-level security |
+
+`--agent` takes `claude-code`, `codex`, `cursor`, `gemini-cli`,
+`github-copilot`, `windsurf`, `cline`, `roo`, `trae`, `qwen-code`, `kilo`,
+`qoder`, `augment` or `antigravity`. Each goes to that agent's skills folder
+(Claude Code: `~/.claude/skills`); with no agent found they go to
+`~/.agents/skills`, which Codex, Cline and others read. Only the `bweze*`
+folders are replaced; your other skills stay.
+
+## Docs for agents
+
+Agents can also read these docs directly: [`/llms.txt`](/llms.txt) is the
+index, [`/llms-full.txt`](/llms-full.txt) all of it, and any page is markdown
+with `.md` on its URL. See [Building with agents](/agents).

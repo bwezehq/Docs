@@ -1,0 +1,51 @@
+---
+title: BWEZE SMS
+description: Text, WhatsApp, one-time codes, USSD and voice for Rwandan numbers, from one API and one prepaid wallet.
+icon: MessageSquare
+---
+
+BWEZE SMS sends and receives messages for your app. One call sends a text to a
+Rwandan mobile number; the same API sends WhatsApp messages, checks one-time
+codes, answers USSD codes and runs voice calls.
+
+New here? The [quickstart](/sms/quickstart) builds phone verification in under
+10 minutes.
+
+## What you can do
+
+| To | Read |
+| --- | --- |
+| Send one message, by SMS or WhatsApp, with a fallback | [Messaging](/sms/messaging) |
+| Send a one-time code and check it, without storing it yourself | [Verify](/sms/verify) |
+| Text thousands of people at once | [Contacts](/sms/contacts), [Bulk sends](/sms/bulk), [Campaigns](/sms/campaigns) |
+| Get delivery reports and replies on your server | [Messaging webhooks](/sms/webhooks) |
+| Send from your brand's name | [Sender IDs](/sms/sender-ids) |
+| Receive messages on your own number, short code or keyword | [Inbound numbers](/sms/inbound-numbers) |
+| Answer a code people dial | [USSD](/sms/ussd) |
+| Build calls and text conversations from steps | [Conversations](/sms/conversations) |
+| Turn speech into text and back in Kinyarwanda | [Voice AI](/sms/voice-ai) |
+
+## How it fits together
+
+- A **message** goes to one number on one **channel**: SMS, WhatsApp or RCS.
+  You can name a fallback for when the first one does not deliver.
+- An SMS is billed by the **segment**: 160 characters in the basic alphabet,
+  70 with characters outside it ([Segments](/sms/messaging#how-segments-are-counted)).
+- A send can carry an **idempotency key**, so a retry never sends or charges
+  twice ([Idempotency](/sms/messaging#idempotency)).
+- Someone who replies STOP is **opted out**: BWEZE refuses later sends to them
+  ([Opt-out](/sms/messaging#opt-out)).
+
+## Ways to use it
+
+- From code: [`@bweze/sms`](https://www.npmjs.com/package/@bweze/sms), or
+  [the REST API](/api#sms).
+- From a terminal: [`bweze sms`](/cli#sms).
+- By hand: the **SMS** pages of the BWEZE dashboard.
+- Moving from Pindo? [Change the base URL and the token](/sms/migrate-pindo).
+
+## What it costs
+
+Messages are paid from the workspace's SMS wallet, per segment or per delivered
+message. An empty wallet refuses the send; nothing runs up a bill. See
+[Pricing](/account/pricing#prices).

@@ -1,0 +1,180 @@
+---
+title: Deploy from Git
+description: Connect a GitHub repo, get a live URL on bweze.app, and ship every push - builds, releases, rollbacks and logs.
+icon: GitBranch
+---
+
+BWEZE builds your app from a GitHub repository and serves it on a public
+`bweze.app` URL with HTTPS. It is your repo and your workspace: each workspace
+connects its own GitHub, and one workspace never sees another's code or
+deployments.
+
+## Deploy a repo
+
+<Steps>
+<Step>
+
+### Pick the repo
+
+In the BWEZE dashboard, open **[Deployments](dashboard:/dashboard/deploy)**.
+Under **Import Git repository**, paste a public GitHub URL
+(`https://github.com/you/app`) and choose **Import**. Once GitHub is connected,
+pick any of your repositories from the list instead (see
+[private repos](#private-repos)).
+
+</Step>
+<Step>
+
+### Choose how it builds
+
+- **Auto-detect**: if the repo has a `Dockerfile` at its root, BWEZE builds
+  that. Otherwise [Railpack](https://railpack.com) detects the language and
+  framework (Node, Python, Go, PHP, Ruby, Java, static sites and more) and
+  builds an image for it.
+- **Static (HTML/JS)**: a plain site or single-page app, served on port 80.
+  Web services only.
+
+</Step>
+<Step>
+
+### Configure the service
+
+Pick what the repo runs as - a web service, a private service, a background
+worker or a cron job (see [Services](/deploy/services)) - and add any
+[environment variables](/deploy/environment).
+
+</Step>
+<Step>
+
+### Deploy
+
+BWEZE clones the exact commit, builds it and rolls it out. A web service is
+live at `https://<name>-<id>.bweze.app` within a few minutes; add
+[your own domain](/domains) whenever you like.
+
+</Step>
+</Steps>
+
+<Callout title="One app per repo, from its root">
+  BWEZE builds from the repository's root directory. Apps in a subfolder of a
+  monorepo cannot be deployed yet.
+</Callout>
+
+## Private repos
+
+Private repos deploy through BWEZE's GitHub app, connected once per workspace:
+
+1. Open **Settings › Connections**, choose **Connect GitHub** and install the
+   BWEZE app on your account or organization, granting it the repositories you
+   want to deploy.
+2. Back on **Deployments**, choose **Import** next to one.
+
+BWEZE clones with a short-lived token scoped to that one repository. It never
+stores a GitHub password.
+
+## Every push ships
+
+Once a repo is connected through the GitHub app, every push to the deployed
+branch builds and ships a new release; there is nothing to click. A push that
+lands while an earlier build is still waiting replaces it, and one build runs
+at a time per app.
+
+## How a deploy runs
+
+Each deploy moves through these states, and the dashboard shows each step's
+time:
+
+`queued` → `building` → `pre_deploy` (only with a
+[pre-deploy command](/deploy/services#pre-deploy-command)) → `deploying` →
+`succeeded`
+
+It can also end as `failed`, `cancelled`, `superseded` (a newer push took its
+place) or `rolled_back`.
+
+- **Builds** use rootless BuildKit with a shared layer cache. A build has 15
+  minutes, 1.5 GiB of memory and 4 GiB of disk. Environment variables reach a
+  `Dockerfile` build as build arguments and a Railpack build as build secrets.
+- **Rollouts** replace instances one at a time and wait for the new one to be
+  ready before stopping an old one, so a deploy has no downtime. A new
+  instance is ready once it accepts connections on its port (a worker, after
+  10 seconds). A rollout that has not finished within 5 minutes is rolled
+  back on its own, and the previous release keeps serving.
+
+## Roll back
+
+Every release keeps its image, its settings and a snapshot of its
+environment variables. **Roll back** on any earlier deploy in the dashboard
+points the service at that release again at once, without rebuilding. The
+service gets that release's variables back, and the
+[pre-deploy command](/deploy/services#pre-deploy-command) does not run again, so a
+release whose pre-deploy command never succeeded cannot be rolled back to.
+
+## Logs
+
+- **Build logs** stream live while a build runs, so a failed build tells you
+  why.
+- **Runtime logs** show the service's most recent output: the last 200 lines,
+  or up to 2,000.
+
+Both are in the dashboard. For a one-off command's output, use
+[jobs](/deploy/jobs).
+
+## Redeploy and remove
+
+- **Redeploy** rebuilds and ships the latest commit.
+- **Remove** tears the app down completely.
+
+## Pull request previews
+
+A web service can build a preview of each pull request against its branch, at
+`<name>-pr-<number>.bweze.app`. Every push to the pull request builds the
+preview again. The service's live release never changes.
+
+### Turn previews on
+
+1. Connect GitHub for the workspace (see [Private repos](#private-repos)), with
+   the service's repository in the connection. Pull requests reach BWEZE
+   through that connection, even for a public repository.
+2. On **Deployments**, open the service's **Pull request previews** panel (the
+   pull request icon on its row) and turn previews on.
+
+The switch says why when previews cannot be turned on:
+
+- **The plan includes no previews.** Free has none; Hobby runs 3 at once and
+  Pro 10, across the workspace ([Pricing](/account/pricing)).
+- **BWEZE Deploy cannot see pull requests yet.** A GitHub connection made
+  before previews existed has to accept the app's new permissions (read pull
+  requests, write deployments). On GitHub, open the installed **BWEZE Deploy**
+  app in your account's or organization's settings, review the request and
+  accept it, then turn previews on again.
+- **BWEZE Deploy cannot reach the repository.** Add the repository to the
+  GitHub connection.
+
+Only web services have previews. Private services, workers and cron jobs do not.
+
+### What a preview gets
+
+- **Its own build and release line**, at the pull request's newest commit.
+  It runs one instance with 256 MiB of memory.
+- **Preview-only variables**, set in the same panel. A preview gets these and
+  none of production's, so it never reaches production data. Point them at a
+  staging database or test keys. They apply from the preview's next build.
+- **A link on the pull request.** BWEZE reports each live preview to GitHub as
+  a deployment with its address.
+
+A pull request from a **fork** runs someone else's code, so it waits in the
+panel until someone with deploy access approves it. Every new push to the fork
+needs approving again.
+
+### When a preview goes away
+
+- When its pull request is closed or merged.
+- 72 hours after its last push.
+- When previews are turned off for the service. Every open preview closes at
+  once, and the next push to a pull request builds it again once they are
+  back on.
+
+A preview's memory and CPU are Deploy usage, priced like an app's
+([Billing](/account/billing)). A preview is refused when the workspace already
+runs as many as its plan allows, or while the Deploy wallet is below zero.
+The panel shows it as failed, and the next push tries again.

@@ -1,0 +1,174 @@
+---
+title: Vue
+description: Sign users in and read their data from a BWEZE backend in a Vue 3 app built with Vite, using @bweze/platform.
+icon: Leaf
+---
+
+This guide builds a Vue page where a user signs in and keeps notes in their
+[backend](/deploy/backends). It runs entirely in the browser: the SDK keeps the
+access token in memory and the refresh token in an httpOnly cookie the
+backend sets.
+
+## 1. Create the app and install the SDK
+
+```npm
+npm create vue@latest my-app -- --typescript
+cd my-app
+npm install @bweze/platform
+```
+
+## 2. Connect it to your backend
+
+Take the backend's URL and anon key from its page in
+the [BWEZE dashboard](dashboard:/). The anon key is safe in browser
+code: what it can reach is limited by your row-level security policies.
+
+```bash title=".env.local"
+VITE_BWEZE_URL=https://your-backend.bweze.app
+VITE_BWEZE_ANON_KEY=anon_...
+```
+
+Vite reads these at build time, so set them on the service too when you
+[deploy](/deploy/git). Link the folder, so the CLI and your coding agent act on
+that backend:
+
+```npm
+npx bweze link --project-id <your-project-id>
+```
+
+## 3. Create a table
+
+```npm
+npx bweze db migrations new create-notes
+```
+
+Put this in the new `migrations/<version>_create-notes.sql`, then apply it
+with `npx bweze db migrations up --all`:
+
+```sql
+create table notes (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid(),
+  body text not null,
+  created_at timestamptz not null default now()
+);
+alter table notes enable row level security;
+create policy "own notes" on notes for all to authenticated
+  using (owner = auth.uid()) with check (owner = auth.uid());
+grant select, insert, update, delete on notes to authenticated;
+```
+
+## 4. Create the client
+
+```ts title="src/lib/bweze.ts"
+import { createClient } from '@bweze/platform';
+
+export const bweze = createClient({
+  baseUrl: import.meta.env.VITE_BWEZE_URL,
+  anonKey: import.meta.env.VITE_BWEZE_ANON_KEY,
+});
+```
+
+## 5. Sign in and keep notes
+
+```vue title="src/App.vue"
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue';
+import type { UserSchema } from '@bweze/platform';
+import { bweze } from './lib/bweze';
+
+type Note = { id: string; body: string };
+
+const user = ref<UserSchema | null>(null);
+const notes = ref<Note[]>([]);
+const error = ref<string | null>(null);
+const email = ref('');
+const password = ref('');
+const body = ref('');
+
+// Restores the session from the refresh cookie, and finishes an OAuth
+// sign-in when the URL carries one.
+onMounted(async () => {
+  const { data } = await bweze.auth.getCurrentUser();
+  user.value = data.user;
+});
+
+watch(user, async (current) => {
+  if (!current) return;
+  const { data, error: err } = await bweze.database
+    .from('notes')
+    .select('id, body')
+    .order('created_at', { ascending: false });
+  if (err) error.value = err.message;
+  else notes.value = data ?? [];
+});
+
+async function authenticate(signingUp: boolean) {
+  const credentials = { email: email.value, password: password.value };
+  const { error: err } = signingUp
+    ? await bweze.auth.signUp(credentials)
+    : await bweze.auth.signInWithPassword(credentials);
+  if (err) return (error.value = err.message);
+  const { data } = await bweze.auth.getCurrentUser();
+  user.value = data.user;
+}
+
+async function addNote() {
+  const { data, error: err } = await bweze.database
+    .from('notes')
+    .insert([{ body: body.value }])
+    .select('id, body');
+  if (err) return (error.value = err.message);
+  notes.value = [...(data ?? []), ...notes.value];
+  body.value = '';
+}
+
+async function signOut() {
+  await bweze.auth.signOut();
+  user.value = null;
+  notes.value = [];
+}
+</script>
+
+<template>
+  <form v-if="!user" @submit.prevent="authenticate(false)">
+    <input v-model="email" type="email" placeholder="Email" required />
+    <input v-model="password" type="password" placeholder="Password" required />
+    <button>Sign in</button>
+    <button type="button" @click="authenticate(true)">Sign up</button>
+    <p v-if="error">{{ error }}</p>
+  </form>
+
+  <main v-else>
+    <p>Signed in as {{ user.email }}</p>
+    <button @click="signOut">Sign out</button>
+    <form @submit.prevent="addNote">
+      <input v-model="body" placeholder="A note" required />
+      <button>Add</button>
+    </form>
+    <ul>
+      <li v-for="note in notes" :key="note.id">{{ note.body }}</li>
+    </ul>
+    <p v-if="error">{{ error }}</p>
+  </main>
+</template>
+```
+
+`npm run dev` and open http://localhost:5173.
+
+For Google or GitHub sign-in, call
+`bweze.auth.signInWithOAuth('google', { redirectTo: window.location.origin })`
+and add that URL to the backend's allowed redirect URLs under
+**Authentication**. The browser comes back with a `bweze_code` in the URL,
+and the next `getCurrentUser()` exchanges it for a session.
+
+## Build it with your agent
+
+```bash
+npx bweze mcp install      # the BWEZE MCP server in your agents' config
+npx bweze skills install   # the BWEZE skills, which know this SDK
+```
+
+Then ask, for example: "Add a notes table with row-level security so each
+user sees only their own, and a view in this Vue app to add and list them."
+See [MCP and agent skills](/mcp).

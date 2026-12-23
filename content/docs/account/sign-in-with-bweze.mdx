@@ -1,0 +1,241 @@
+---
+title: Sign in with BWEZE
+description: Let people sign in to your app with their BWEZE account - OAuth 2.0 authorization code with PKCE, and OpenID Connect.
+icon: LogIn
+---
+
+BWEZE is an OAuth 2.0 and OpenID Connect provider. An app BWEZE has registered
+sends a person to BWEZE; they sign in on the BWEZE sign-in card
+(`auth.bweze.com`, with their second factor when their account has two-factor
+on), allow the app, and come back with a code. The app trades the code, with
+its PKCE verifier, for tokens that say who the person is.
+
+- **Flow**: authorization code with PKCE (`S256`). PKCE is required for every
+  app, public or confidential; `plain` is refused.
+- **Grants**: `authorization_code` and `refresh_token`. There is no client
+  credentials grant and no implicit flow.
+- **Apps**: registered by BWEZE only. There is no self-service or dynamic
+  registration (see [Get an app registered](#get-an-app-registered)).
+
+## Discovery
+
+The issuer is `https://api.bweze.com`. Point your OpenID Connect library at it,
+or read the discovery document yourself:
+
+```
+GET https://api.bweze.com/.well-known/openid-configuration
+GET https://api.bweze.com/.well-known/oauth-authorization-server
+```
+
+## Endpoints
+
+| Endpoint | URL |
+| --- | --- |
+| Authorization | `GET https://api.bweze.com/api/oauth/v1/authorize` |
+| Token | `POST https://api.bweze.com/api/oauth/v1/token` |
+| User info | `GET https://api.bweze.com/api/oauth/v1/userinfo` |
+| Signing keys (JWKS) | `GET https://api.bweze.com/api/auth/jwks` |
+| Revocation | `POST https://api.bweze.com/api/oauth/v1/revoke` |
+| Introspection | `POST https://api.bweze.com/api/auth/oauth2/introspect` |
+
+The authorization, token, user info and revocation endpoints also answer at
+`/api/auth/oauth2/authorize`, `/api/auth/oauth2/token`,
+`/api/auth/oauth2/userinfo` and `/api/auth/oauth2/revoke`. The token, user
+info and revocation endpoints answer CORS for the origins of your registered
+redirect URIs, without cookies, so a browser app can call them directly.
+Introspection is for servers: it takes the app's secret and has no CORS.
+
+## Scopes
+
+| Scope | What the app gets |
+| --- | --- |
+| `openid` | Required. Who the person is: an ID token, and `sub` |
+| `profile` | Their name and picture (`name`, `given_name`, `family_name`, `picture`) |
+| `email` | Their email address (`email`, `email_verified`) |
+| `offline_access` | A refresh token, to stay signed in when they are not using the app |
+
+The person sees these on the consent step in plain words and allows or denies
+them. Apps that are BWEZE's own skip the consent step.
+
+## Tokens
+
+| Token | Lifetime | Notes |
+| --- | --- | --- |
+| Authorization code | 10 minutes | Works once, only with the PKCE verifier and the same redirect URI. Using it again revokes the tokens it gave |
+| Access token | 15 minutes | Opaque. Use it at the user info endpoint |
+| ID token | 1 hour | A JWT signed with EdDSA (Ed25519). `iss` is `https://api.bweze.com`, `aud` is your client ID |
+| Refresh token | 30 days | With `offline_access`. Each one works once: refreshing returns a new one. Using a spent one again revokes every refresh token BWEZE gave your app for that person |
+
+Check the ID token's signature against the JWKS, and its `iss`, `aud`, `exp`
+and `nonce`.
+
+### When tokens stop working
+
+- **The person signs out of BWEZE**: access tokens from that sign-in stop
+  working. Refresh tokens with `offline_access` keep working: staying signed
+  in while the person is away is what that scope asks for.
+- **The person removes your app**, **BWEZE support signs them out
+  everywhere**, or **their account is suspended**: every access and refresh
+  token your app holds for them stops working. A suspended account gets no
+  new tokens and no user info.
+- **The account is deleted**: its tokens are deleted with it.
+- **BWEZE turns your app off**: all of its tokens stop working.
+
+An app that gets `invalid_grant` on refresh, or `401` from user info, sends
+the person through the flow again.
+
+## Flow
+
+### 1. Make a PKCE pair and send the person to BWEZE
+
+```js
+import crypto from 'node:crypto';
+
+const verifier = crypto.randomBytes(32).toString('base64url'); // keep it, server-side
+const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+const state = crypto.randomBytes(16).toString('hex'); // keep it too
+const nonce = crypto.randomBytes(16).toString('hex');
+
+const url = new URL('https://api.bweze.com/api/oauth/v1/authorize');
+url.searchParams.set('response_type', 'code');
+url.searchParams.set('client_id', process.env.BWEZE_CLIENT_ID);
+url.searchParams.set('redirect_uri', 'https://app.example.com/callback');
+url.searchParams.set('scope', 'openid profile email');
+url.searchParams.set('state', state);
+url.searchParams.set('nonce', nonce);
+url.searchParams.set('code_challenge', challenge);
+url.searchParams.set('code_challenge_method', 'S256');
+// redirect the browser to url
+```
+
+In a browser, make the pair with Web Crypto:
+
+```js
+const bytes = crypto.getRandomValues(new Uint8Array(32));
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const verifier = b64url(bytes);
+const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+```
+
+`redirect_uri` must match one you registered exactly. `state` is required:
+at least 8 characters, new for each request (a request without one stops on
+the BWEZE sign-in card). `prompt=login` asks the
+person to sign in again; `prompt=consent` shows the consent step again;
+`max_age` asks for a sign-in no older than that many seconds.
+
+### 2. Get the code back
+
+BWEZE sends the browser to your redirect URI with `code`, your `state` and
+`iss=https://api.bweze.com`. Check that `state` is the one you sent. If the
+person denied the app, or the request was wrong, you get `error` (for example
+`access_denied`, `invalid_request`, `invalid_scope`) instead of `code`.
+
+An account still on the BWEZE waitlist can't sign in to apps until BWEZE
+lets it in: the authorization request stops at BWEZE with a `403`.
+
+### 3. Trade the code for tokens
+
+The token endpoint takes a form (`application/x-www-form-urlencoded`). A
+confidential app sends its secret with HTTP Basic (`client_secret` in the
+form is refused); a public app sends only `client_id` and its verifier.
+
+```bash
+curl https://api.bweze.com/api/oauth/v1/token \
+  -u "$BWEZE_CLIENT_ID:$BWEZE_CLIENT_SECRET" \
+  -d grant_type=authorization_code \
+  -d code="$CODE" \
+  -d redirect_uri=https://app.example.com/callback \
+  -d code_verifier="$VERIFIER"
+```
+
+```json
+{
+  "access_token": "...",
+  "token_type": "Bearer",
+  "expires_in": 900,
+  "id_token": "eyJhbGciOiJFZERTQSIs...",
+  "refresh_token": "...",
+  "scope": "openid profile email offline_access"
+}
+```
+
+`refresh_token` is there only when you asked for `offline_access`.
+
+### 4. Read who signed in
+
+```bash
+curl https://api.bweze.com/api/oauth/v1/userinfo -H "authorization: Bearer $ACCESS_TOKEN"
+```
+
+```json
+{ "sub": "...", "email": "ada@example.com", "email_verified": true, "name": "Ada" }
+```
+
+### 5. Refresh
+
+```bash
+curl https://api.bweze.com/api/oauth/v1/token \
+  -u "$BWEZE_CLIENT_ID:$BWEZE_CLIENT_SECRET" \
+  -d grant_type=refresh_token \
+  -d refresh_token="$REFRESH_TOKEN"
+```
+
+Keep the new refresh token from the answer; the old one no longer works.
+
+### 6. Sign out of your app
+
+When the person signs out of your app, revoke its refresh token (a public app
+sends `client_id` instead of `-u`):
+
+```bash
+curl https://api.bweze.com/api/oauth/v1/revoke \
+  -u "$BWEZE_CLIENT_ID:$BWEZE_CLIENT_SECRET" \
+  -d token="$REFRESH_TOKEN" \
+  -d token_type_hint=refresh_token
+```
+
+## Errors
+
+The token endpoint answers errors as JSON:
+
+```json
+{ "error": "invalid_grant", "error_description": "invalid code" }
+```
+
+| Error | Meaning |
+| --- | --- |
+| `invalid_grant` | The code or refresh token expired, was already used, or the verifier does not match |
+| `invalid_client` | The client ID or secret is wrong, the secret was not sent with HTTP Basic, or the app is turned off |
+| `unsupported_grant_type` | Only `authorization_code` and `refresh_token` |
+| `invalid_request` | A parameter is missing or wrong |
+
+When BWEZE cannot send the browser back to your app (an unknown client ID or a
+redirect URI that is not registered), the person sees the error on the BWEZE
+sign-in card instead.
+
+## Security
+
+- Keep the verifier, `state` and `nonce` on your side, and check `state` on
+  the way back.
+- A public app (a single-page or mobile app) has no secret: PKCE is what
+  protects its codes. Keep tokens in memory, not in `localStorage` or URLs.
+- Redirect URIs are `https` and must match exactly. `http` is allowed only
+  for `localhost` and `127.0.0.1`, for apps that run on the person's own
+  machine; for those the port may differ from the registered one, as native
+  apps pick a free port (RFC 8252). An app's redirect URIs are all `https` or
+  all `localhost`: for local development, register a separate app.
+
+## Get an app registered
+
+BWEZE registers every app. Ask [BWEZE support](https://bweze.com/support/)
+with:
+
+- the app's name, as people should see it on the consent step;
+- every redirect URI, exactly (no wildcards; `localhost` ones go in a
+  separate development app);
+- whether it can keep a secret (a server) or not (a single-page or mobile app).
+
+You get a client ID, and for an app that can keep one, a client secret, shown
+once. BWEZE can make a new secret (the old one stops working) or turn the app
+off.

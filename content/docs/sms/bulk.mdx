@@ -1,0 +1,148 @@
+---
+title: Bulk sends
+description: One text to thousands of people - numbers, groups of contacts or CSV rows, merge tags, the cost before it goes, scheduling, quiet hours, pause and a per-recipient report.
+icon: Send
+---
+
+A bulk send is one text to many people. BWEZE answers at once with `202` and
+sends it over the next seconds or minutes, each recipient through the
+ordinary [send](/sms/messaging), so every message has its own id, status, receipts
+and [webhooks](/sms/webhooks), and is billed like any other.
+
+The dashboard has it under **SMS › Send**. A send you name and save there is a
+[campaign](/sms/campaigns).
+
+## Send - `POST /v1/messages/bulk`
+
+Needs a secret token (`bw_sk_...`) with `message:send`.
+
+```json
+{
+  "groups": ["grp_..."],
+  "numbers": ["0788123456", "0722 765 432"],
+  "body": "Muraho {{contact.first_name}}, your order is ready at our {{contact.city}} shop.",
+  "from": "KIGALILABS",
+  "idempotencyKey": "december-ready-2026-12-10"
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `numbers` | Numbers as typed, in [any form BWEZE reads](/sms/messaging#numbers) |
+| `contacts` | [Contact](/sms/contacts) ids |
+| `groups` | Group ids: every active contact in them |
+| `rows` | Rows of a file, `{ phone, name, <field>: value }`, each filling the merge tags for its number |
+| `recipients` | `{ to, data }`: a number with its own merge values |
+| `body` | The text, with [merge tags](/sms/contacts#merge-tags) |
+| `from` | A sender ID; the workspace's default when left out |
+| `channel` | `sms` (the default) or a list such as `["whatsapp", "sms"]`. See [Channels and fallback](/sms/messaging#channels-and-fallback) |
+| `marketing` | `true` for promotions: see [Marketing](#marketing) |
+| `scheduledAt` | When to start (ISO 8601), up to 90 days ahead. Now when left out |
+| `allowPartial` | Start even when the wallet does not cover every message: see [Paying](#paying) |
+| `idempotencyKey` | Or the `Idempotency-Key` header. The same key answers the first send again instead of sending twice |
+
+Give any mix of `numbers`, `contacts`, `groups`, `rows` and `recipients`, up to
+50,000 recipients in all. A number given twice is sent once. Opted-out people,
+numbers that are not phone numbers, landlines and other countries are left
+out and counted.
+
+The answer is the bulk send, with the cost it was started at:
+
+```json
+{
+  "id": "blk_...",
+  "status": "running",
+  "body": "Muraho {{contact.first_name}}, ...",
+  "total": 1840,
+  "report": { "requested": 1852, "valid": 1840, "duplicate": 7, "invalid": 2, "unsupported": 1, "optedOut": 2 },
+  "preview": { "messages": 1840, "segments": 1840, "price": { "costMinor": 27600, ... }, ... },
+  "createdAt": "2026-12-10T08:00:00Z"
+}
+```
+
+`400 no_valid_recipients` means none of the numbers can be sent to; its
+`preview` says why.
+
+## The cost first - `POST /v1/messages/bulk/preview`
+
+The same body, nothing sent. Needs `message:read`.
+
+```json
+{
+  "recipients": { "requested": 1852, "valid": 1840, "duplicate": 7, "invalid": 2, "unsupported": 1, "optedOut": 2 },
+  "messages": 1840,
+  "segments": 1840,
+  "encodings": { "GSM7": 1838, "UCS2": 2 },
+  "tooLong": 0,
+  "price": { "currency": "RWF", "perSegmentMinor": 15, "bundleSegmentsUsed": 500, "paidSegments": 1340, "costMinor": 20100 },
+  "balance": { "currency": "RWF", "availableMinor": 50000, "bundleSegments": 500 },
+  "enough": true,
+  "samples": [{ "to": "+250788123456", "text": "Muraho Aline, your order is ready at our Kigali shop.", "segments": 1 }],
+  "quietHours": { "marketing": false, "held": false, "until": null }
+}
+```
+
+Each message is counted with its own merge values, so a long name can push one
+person's text to two segments. Bundles are used first, then the wallet.
+`samples` shows the first few texts as people will read them. A text longer
+than 10 segments for someone is not sent to them (`tooLong`). When the price
+cannot be read, `price` and `enough` are `null` and the send still bills per
+segment.
+
+## Paying
+
+Each message is held on the SMS wallet and billed when the carrier takes it,
+like a single send. When the preview says the wallet does not cover it, the
+send answers `402 insufficient_balance` with the `preview` in the error, and
+nothing goes out. Top up or buy a bundle and send again, or send with
+`allowPartial: true`: it starts, and pauses with
+`pausedReason: "insufficient_balance"` once the wallet runs out. Resume it
+after a top-up.
+
+## Marketing
+
+With `marketing: true`:
+
+- Nothing is sent between 19:00 and 07:00 Kigali time. A send started in the
+  evening waits until 07:00 (`heldUntil`).
+- Each text ends with the opt-out line `Subiza HAGARIKA uhagarike. Reply STOP
+  to opt out.`, unless it already says how to stop. The preview counts it in
+  the segments.
+
+## Follow it
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/messages/bulk` | Every bulk send, newest first. `?source=api\|pindo\|dashboard\|campaign`, `?limit=`, `?before=` |
+| `GET /v1/messages/bulk/{id}` | One, with `stats`: recipients by status, messages by delivery status, segments, and `projectedSuccesses` (delivered plus taken by the network without a report yet) |
+| `GET /v1/messages/bulk/{id}/recipients` | Each recipient, `?status=` to filter, `?after=` and `?limit=` to page |
+| `GET /v1/messages/bulk/{id}/report` | Every recipient as CSV: `row, input, phone, status, reason, message_id, delivery_status, segments, sent_at` |
+| `POST /v1/messages/bulk/{id}/pause` | Stops sending; nothing already sent changes |
+| `POST /v1/messages/bulk/{id}/resume` | Carries on from where it stopped |
+| `POST /v1/messages/bulk/{id}/cancel` | Nobody else gets it. Cannot be undone |
+
+A bulk send is `scheduled`, `running`, `paused`, `completed` or `canceled`. A
+recipient is `pending`, `sending`, `submitted` (it has a message), `skipped`
+(the person opted out), `failed`, `canceled`, or, from the start,
+`invalid`, `duplicate` or `unsupported`.
+
+## How fast
+
+BWEZE sends about 20 messages a second across all bulk sends, shared fairly
+between them, so one large send does not hold up the others. A recipient whose
+message fails for a passing reason (the gateway did not answer) gets up to
+three tries, 30 and then 60 seconds apart. Each one is sent with the idempotency key
+`batch:<id>:<n>`, so a retry never texts anyone twice.
+
+## SDK
+
+```ts
+const preview = await sms.bulk.preview({ groups: [groupId], body: 'Muraho {{contact.first_name}}' });
+if (preview.enough) {
+  const send = await sms.bulk.send({ groups: [groupId], body: 'Muraho {{contact.first_name}}' });
+  const later = await sms.bulk.get(send.id);
+}
+```
+
+`sms.bulk` also has `list`, `recipients`, `report`, `pause`, `resume` and
+`cancel`. From the CLI: `bweze sms bulk send --group <id> --body "..."`.

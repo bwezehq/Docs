@@ -1,0 +1,122 @@
+---
+title: Services
+description: Web services, private services, background workers and cron jobs - what each runs as, its commands, port, resources, and sleeping when idle.
+icon: Boxes
+---
+
+A service is one thing a project runs from its repo. You pick its type when
+you create it, under **Configure project** when you
+[deploy from Git](/deploy/git).
+
+## Types
+
+| Type | What it is | Reached at |
+| --- | --- | --- |
+| **Web service** | An HTTP server, public over HTTPS | `https://<name>-<id>.bweze.app` and your [custom domains](/domains) |
+| **Private service** | An HTTP server only your workspace's other services can reach: an internal API, a cache front | `http://app-<name>-<id>` from those services |
+| **Background worker** | A process that runs all the time and listens on no port: a queue consumer, a bot | Nowhere: it reaches out, nothing reaches in |
+| **Cron job** | A command run on a schedule; nothing runs between runs | Nowhere |
+
+The type is fixed once the service exists. To change it, create a new service
+from the same repo.
+
+## Port
+
+Web and private services listen on the port in `PORT`: 3000 unless you set
+another, 80 for a static site. Workers and cron jobs listen on none, and
+setting a port on one is refused (`invalid_port`).
+
+```bash
+bweze services set <serviceId> --port 8080
+```
+
+## Commands
+
+### Start command
+
+Replaces the image's own command (`CMD`), for example `node dist/worker.js`.
+A cron job's start command is what each run executes.
+
+### Pre-deploy command
+
+Runs once on each new release before it goes live, for example
+`npm run migrate`. If it fails, the deploy fails and the release that was
+live stays live. It is stopped after 30 minutes, cannot be cancelled, and a
+rollback does not run it again.
+
+Commands run as `/bin/sh -c "<command>"` after the image's `ENTRYPOINT`, with
+the service's environment variables, so the image needs a shell. Each is at
+most 4,096 characters. Change them under the service's **Settings**, or from
+the CLI or API; they apply from the next deploy.
+
+```bash
+bweze services set <serviceId> --start-command "node dist/server.js"
+bweze services set <serviceId> --pre-deploy-command "npm run migrate"
+```
+
+```bash
+curl -X PATCH https://api.bweze.com/v1/services/SERVICE_ID \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "pre_deploy_command": "npm run migrate" }'
+```
+
+`PATCH /v1/services/{id}` takes `port`, `start_command`, `pre_deploy_command`,
+`cron_schedule`, `cron_timeout_seconds` and `sleep_after_minutes` (see
+[Sleep when idle](#sleep-when-idle)), and needs `deployment:update`.
+
+## Resources
+
+Each service runs one instance with 0.5 CPU and 512 MiB of memory. It can use
+the full 0.5 CPU and is guaranteed a quarter of it. Memory is billed as
+configured while the service runs, CPU as used (see
+[Pricing](/account/pricing)). Instance size and instance count cannot be changed
+yet, and there is no autoscaling.
+
+## Sleep when idle
+
+A web service can **sleep**: after some minutes with no request it scales to
+zero, and the next request wakes it. Nothing runs while it sleeps, so it costs
+nothing (see [Pricing](/account/pricing#how-usage-is-measured)).
+
+| Plan | By default | You can choose |
+| --- | --- | --- |
+| Free | Sleeps after 15 idle minutes | A shorter window, 5 to 15 minutes. It cannot stay always on. |
+| Hobby, Pro, Enterprise | Always on | To sleep after 5 to 1,440 idle minutes |
+
+- **A request** is anything sent to the service's `*.bweze.app` address or
+  its custom domains, by anyone, bots and uptime monitors included.
+- **Waking.** The first request after a sleep waits while the service starts:
+  a few seconds, plus your app's own start-up time. If that takes more than 30
+  seconds, a browser sees a short "Starting up" page that reloads itself, and
+  other clients get `503` with `Retry-After: 5`.
+- **Calls from your other services** to `http://app-<name>-<id>` do not go
+  through the edge: they neither keep a service awake nor wake it.
+- **WebSockets and streamed responses** count when they close, so a service
+  that only holds long-lived connections should stay always on.
+- **A deploy** wakes a sleeping service, so the new release is checked as
+  usual; it sleeps again after its window. Its pull request previews sleep
+  like it.
+- Private services, workers and cron jobs never sleep.
+- The service's status is `sleeping` while it sleeps.
+
+Choose the window from the API; `null` goes back to the plan's default. It
+applies at once, and `GET /v1/services/{id}` shows the window in force as
+`sleeps_after_minutes` (`null`: always on).
+
+```bash
+curl -X PATCH https://api.bweze.com/v1/services/SERVICE_ID \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "sleep_after_minutes": 30 }'
+```
+
+## Health and rollouts
+
+BWEZE checks that a web or private service accepts connections on its port.
+A new release takes traffic only once it does, and the old one stops only
+after that, so deploys have no downtime. If an instance stops answering it is
+restarted.
+
+## Networking
+
+See [Networking](/deploy/networking) for who can reach a service, what it can
+reach, and the firewall.

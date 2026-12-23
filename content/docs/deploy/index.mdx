@@ -1,0 +1,51 @@
+---
+title: BWEZE Deploy
+description: App hosting from Git on bweze.app, with Postgres backends, functions, datastores, jobs and queues beside it.
+icon: GitBranch
+---
+
+BWEZE Deploy runs your code. Point it at a Git repository and it builds the
+app, serves it over HTTPS on a `bweze.app` address, and ships every push after
+that. The database, cache, functions and scheduled work your app needs run
+beside it, in the same workspace and on the same prepaid wallet.
+
+New here? The [quickstart](/deploy/quickstart) takes a to-do app from a
+template to a live URL.
+
+## What you can run
+
+| | What it is |
+| --- | --- |
+| [Web services](/deploy/services#types) | HTTP servers and static sites, public at `https://<name>-<id>.bweze.app` |
+| [Private services](/deploy/services#types) | HTTP servers only your other services can reach |
+| [Workers and cron jobs](/deploy/jobs) | Processes with no port, always on or on a schedule |
+| [Functions](/deploy/functions) | One TypeScript module on Deno, asleep until a request arrives |
+| [Backends](/deploy/backends) | Postgres with a REST API, auth, storage, realtime and edge functions |
+| [Datastores](/deploy/datastores) | Managed Valkey (Redis), private to your workspace |
+| [Queues](/deploy/queues) | Message queues in your backend's Postgres |
+
+## How it fits together
+
+- A **[project](/deploy/projects)** holds what you deploy, with its domains,
+  firewall and analytics.
+- A **[service](/deploy/services)** is one thing a project runs from its repo:
+  its commands, port, memory and CPU.
+- A **release** is one build of one commit. Every release is kept, so you can
+  [roll back](/deploy/git#roll-back) without rebuilding.
+- **[Networking](/deploy/networking)** is what sits in front: HTTPS, custom
+  domains, regions and the firewall.
+
+## Find your way
+
+<Cards>
+  <Card icon={<Rocket />} title="Quickstart" href="/deploy/quickstart" description="From a template to a live app." />
+  <Card icon={<GitBranch />} title="Deploy from Git" href="/deploy/git" description="Your own repo: builds, private repos, previews, rollbacks and logs." />
+  <Card icon={<Database />} title="Backends" href="/deploy/backends" description="A hosted Postgres stack behind one URL and two keys." />
+  <Card icon={<Layers />} title="Framework guides" href="/deploy/frameworks/nextjs" description="Next.js, React, Vue, Nuxt and Svelte on a backend." />
+</Cards>
+
+## What it costs
+
+You pay for the memory and CPU your services use, from the workspace's Deploy
+wallet. Each workspace has a free monthly allowance for apps and functions, and
+the Free plan has no minimum. See [Pricing](/account/pricing).

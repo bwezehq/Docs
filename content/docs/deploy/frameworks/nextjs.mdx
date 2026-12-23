@@ -1,0 +1,216 @@
+---
+title: Next.js
+description: Sign users in and read their data from a BWEZE backend in a Next.js App Router app, with @bweze/platform and its server-side session helpers.
+icon: Triangle
+---
+
+This guide builds a Next.js page where a user signs in and keeps notes in
+their [backend](/deploy/backends). The session lives in cookies, so Server
+Components, Server Actions and Route Handlers all act as the signed-in user.
+
+Starting from scratch? `npx bweze create --template nextjs` gives you this
+wired up, with sign-up, password reset and Google and GitHub sign-in
+([Starter templates](/deploy/templates)).
+
+## 1. Create the app and install the SDK
+
+```npm
+npx create-next-app@latest my-app --ts --app
+cd my-app
+npm install @bweze/platform
+```
+
+## 2. Connect it to your backend
+
+Take the backend's URL and anon key from its page in
+the [BWEZE dashboard](dashboard:/), and put them in `.env.local`:
+
+```bash title=".env.local"
+NEXT_PUBLIC_BWEZE_URL=https://your-backend.bweze.app
+NEXT_PUBLIC_BWEZE_ANON_KEY=anon_...
+```
+
+Link the folder, so the CLI and your coding agent act on that backend:
+
+```npm
+npx bweze link --project-id <your-project-id>
+```
+
+## 3. Create a table
+
+```npm
+npx bweze db migrations new create-notes
+```
+
+Put this in the new `migrations/<version>_create-notes.sql`, then apply it
+with `npx bweze db migrations up --all`:
+
+```sql
+create table notes (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid(),
+  body text not null,
+  created_at timestamptz not null default now()
+);
+alter table notes enable row level security;
+create policy "own notes" on notes for all to authenticated
+  using (owner = auth.uid()) with check (owner = auth.uid());
+grant select, insert, update, delete on notes to authenticated;
+```
+
+Each user sees and writes only their own notes: the backend checks the policy
+on every request.
+
+## 4. Add the session helpers
+
+`@bweze/platform/ssr` reads `NEXT_PUBLIC_BWEZE_URL` and
+`NEXT_PUBLIC_BWEZE_ANON_KEY`, and keeps the session in two cookies:
+`bweze_access_token` and the httpOnly `bweze_refresh_token`.
+
+```ts title="lib/bweze/server.ts"
+import { cookies } from 'next/headers';
+import { createServerClient } from '@bweze/platform/ssr';
+
+export async function createBwezeServerClient() {
+  return createServerClient({ cookies: await cookies() });
+}
+```
+
+Refresh the session before pages render, and give the browser a refresh
+route:
+
+```ts title="proxy.ts"
+import { NextResponse, type NextRequest } from 'next/server';
+import { updateSession, type CookieStore } from '@bweze/platform/ssr/middleware';
+
+export async function proxy(request: NextRequest) {
+  // Request cookies hold only a name and a value: the SDK's cookie options
+  // are for the response.
+  const requestCookies: CookieStore = {
+    get: (name) => request.cookies.get(name),
+    set: (cookie: string | { name: string; value: string }, value?: string) => {
+      if (typeof cookie === 'string') request.cookies.set(cookie, value ?? '');
+      else request.cookies.set(cookie.name, cookie.value);
+    },
+  };
+  const response = NextResponse.next({ request });
+  await updateSession({ requestCookies, responseCookies: response.cookies });
+  return response;
+}
+```
+
+```ts title="app/api/auth/refresh/route.ts"
+import { createRefreshAuthRouter } from '@bweze/platform/ssr';
+
+export const { POST } = createRefreshAuthRouter();
+```
+
+On Next.js 15 and earlier, `proxy.ts` is `middleware.ts` and exports
+`middleware`.
+
+## 5. Sign in and keep notes
+
+Sign-in runs in Server Actions, so tokens never reach browser code:
+
+```ts title="app/actions.ts"
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
+import { createAuthActions } from '@bweze/platform/ssr';
+import { createBwezeServerClient } from '@/lib/bweze/server';
+
+function credentials(formData: FormData) {
+  return { email: String(formData.get('email')), password: String(formData.get('password')) };
+}
+
+export async function signIn(formData: FormData) {
+  const auth = createAuthActions({ cookies: await cookies() });
+  const { error } = await auth.signInWithPassword(credentials(formData));
+  if (error) throw new Error(error.message);
+  revalidatePath('/');
+}
+
+export async function signUp(formData: FormData) {
+  const auth = createAuthActions({ cookies: await cookies() });
+  const { error } = await auth.signUp(credentials(formData));
+  if (error) throw new Error(error.message);
+  revalidatePath('/');
+}
+
+export async function signOut() {
+  const auth = createAuthActions({ cookies: await cookies() });
+  await auth.signOut();
+  revalidatePath('/');
+}
+
+export async function addNote(formData: FormData) {
+  const bweze = await createBwezeServerClient();
+  const { error } = await bweze.database.from('notes').insert([{ body: String(formData.get('body')) }]);
+  if (error) throw new Error(error.message);
+  revalidatePath('/');
+}
+```
+
+```tsx title="app/page.tsx"
+import { createBwezeServerClient } from '@/lib/bweze/server';
+import { addNote, signIn, signOut, signUp } from './actions';
+
+export default async function Home() {
+  const bweze = await createBwezeServerClient();
+  const { data } = await bweze.auth.getCurrentUser();
+
+  if (!data.user) {
+    return (
+      <form>
+        <input name="email" type="email" placeholder="Email" required />
+        <input name="password" type="password" placeholder="Password" required />
+        <button formAction={signIn}>Sign in</button>
+        <button formAction={signUp}>Sign up</button>
+      </form>
+    );
+  }
+
+  const { data: notes } = await bweze.database
+    .from('notes')
+    .select('id, body')
+    .order('created_at', { ascending: false });
+
+  return (
+    <main>
+      <p>Signed in as {data.user.email}</p>
+      <form action={signOut}>
+        <button>Sign out</button>
+      </form>
+      <form action={addNote}>
+        <input name="body" placeholder="A note" required />
+        <button>Add</button>
+      </form>
+      <ul>
+        {notes?.map((note) => <li key={note.id}>{note.body}</li>)}
+      </ul>
+    </main>
+  );
+}
+```
+
+`npm run dev`, open http://localhost:3000, sign up, and add a note. If the
+backend asks new users to verify their email, sign-up sends the email and
+sign-in works once it is confirmed.
+
+In Client Components, `createBrowserClient()` from `@bweze/platform/ssr`
+reads the same session for queries, storage and realtime; keep sign-in and
+sign-out in Server Actions. Google and GitHub sign-in, the OAuth callback
+route and Route Handler sign-out are in the
+[`@bweze/platform` README](https://www.npmjs.com/package/@bweze/platform).
+
+## Build it with your agent
+
+```bash
+npx bweze mcp install      # the BWEZE MCP server in your agents' config
+npx bweze skills install   # the BWEZE skills, which know this SDK
+```
+
+Then ask, for example: "Add a notes table with row-level security so each
+user sees only their own, and a page in this Next.js app to add and list
+them." See [MCP and agent skills](/mcp).

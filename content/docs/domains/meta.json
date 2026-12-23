@@ -1,0 +1,23 @@
+{
+  "title": "Domains",
+  "description": "Buy, connect and host DNS",
+  "icon": "Globe",
+  "root": true,
+  "pages": [
+    "index",
+    "quickstart",
+    "---Guides---",
+    "register",
+    "connect",
+    "dns",
+    "---Concepts---",
+    "registrar",
+    "---Reference---",
+    "[Braces][API reference](/api#domains)",
+    "[SquareTerminal][CLI](/cli#domains)",
+    "[Tag][Pricing](/account/pricing#prices)",
+    "---Migrate and troubleshoot---",
+    "transfer",
+    "[TriangleAlert][Error codes](/api/errors#domains-and-dns)"
+  ]
+}

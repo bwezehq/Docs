@@ -1,0 +1,271 @@
+---
+title: Error codes
+description: Every error code the BWEZE API returns, its HTTP status, what it means, and whether a retry can help.
+icon: TriangleAlert
+---
+
+Every API error looks like this:
+
+```json
+{ "error": { "code": "token_expired", "message": "...", "docs": "https://docs.bweze.com/errors/token_expired" } }
+```
+
+Branch on `code`, never on `message`: messages are written for people and
+may change. The `docs` link lands on the code's row below.
+
+**Retry?** says what a retry needs. *Never* means the same request will fail
+again however long you wait: change the request, the token or the account
+first. *Later* means wait and back off.
+
+## Tokens and auth
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="missing_api_key">missing_api_key</code> | 401 | No `Authorization: Bearer` header | Never: send a token |
+| <code id="invalid_api_key">invalid_api_key</code> | 401 | The token is unknown, revoked or mistyped | Never: use a live token |
+| <code id="token_policy_missing">token_policy_missing</code> | 401 | An old key with no token policy | Never: create a new token |
+| <code id="token_not_yet_valid">token_not_yet_valid</code> | 401 | Before the token's start time | Later, after the start time |
+| <code id="token_expired">token_expired</code> | 401 | After the token's expiry | Never: roll or replace the token |
+| <code id="key_expired">key_expired</code> | 401 | The key itself has expired | Never: replace the token |
+| <code id="key_disabled">key_disabled</code> | 401 | The key was turned off | Never: use another token |
+| <code id="rate_limited">rate_limited</code> | 401 | More than 300 requests in a minute on this token | Later, after the minute |
+| <code id="key_without_org">key_without_org</code> | 400 | The token belongs to no workspace | Never: create the token inside a workspace |
+| <code id="secret_key_required">secret_key_required</code> | 403 | The endpoint needs a secret `bw_sk_` token | Never: use a secret token, server-side |
+| <code id="publishable_key_write_denied">publishable_key_write_denied</code> | 403 | A publishable `bw_pk_` token tried to change something | Never: use a secret token |
+| <code id="token_permission_denied">token_permission_denied</code> | 403 | The token was not granted this action | Never: grant it, or use a token that has it |
+| <code id="key_role_denied">key_role_denied</code> | 403 | The token was granted it, but its owner's role no longer allows it | Never: an owner or admin changes the role |
+| <code id="token_resource_denied">token_resource_denied</code> | 403 | The project, backend or zone is outside the token's resources, or a limited token tried to create one | Never: widen the token's resources |
+| <code id="token_ip_denied">token_ip_denied</code> | 403 | The request came from outside the token's client IP filter | Never from that address |
+| <code id="token_owner_removed">token_owner_removed</code> | 403 | The member who owns the token left the workspace | Never: create a workspace token |
+| <code id="ci_token_invalid">ci_token_invalid</code> | 401 | Not a GitHub Actions ID token for `https://api.bweze.com`, or it expired | Later, with a new ID token |
+| <code id="ci_token_used">ci_token_used</code> | 401 | Each GitHub ID token signs in once | Later, with a new ID token |
+| <code id="ci_token_expired">ci_token_expired</code> | 401 | The CI job's 15 minutes passed, or an owner removed its repository | After signing in again in the job |
+| <code id="ci_not_trusted">ci_not_trusted</code> | 403 | The workspace doesn't trust this repository and branch | Never: an owner adds it on the API tokens page |
+| <code id="ci_repository_changed">ci_repository_changed</code> | 403 | Another repository now has the name the workspace trusted | Never: if you moved it, an owner removes its rules and adds them again |
+| <code id="ci_pull_request">ci_pull_request</code> | 403 | Pull requests can't sign in | Never |
+| <code id="ci_keys_unavailable">ci_keys_unavailable</code> | 503 | GitHub's signing keys can't be read right now | Later |
+| <code id="disabled">disabled</code> | 403 | Terminal commands are turned off on this platform | Never |
+| <code id="unauthorized">unauthorized</code> | 401 | No signed-in session: the route is for the dashboard and needs a sign-in | Never: sign in |
+| <code id="session_required">session_required</code> | 403 | The route is for the signed-in dashboard; API tokens cannot use it | Never with a token |
+| <code id="session_token_expired">session_token_expired</code> | 401 | The session token sent to the SMS or Domains API has expired | Never as is: get a new session token |
+| <code id="invalid_session_token">invalid_session_token</code> | 401 | The bearer token is not a `bw_` token and not a valid session token | Never: send an API token |
+| <code id="no_active_organization">no_active_organization</code> | 400 | The signed-in account has no workspace to act in | Never: create or select a workspace |
+| <code id="permission_denied">permission_denied</code> | 403 | Your role in the workspace does not allow this; `message` says what | Never: an owner or admin changes your role |
+| <code id="forbidden">forbidden</code> | 403 | The route is for BWEZE's platform operators | Never |
+
+Creating and changing tokens (**Settings › API tokens**):
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="invalid_token_input">invalid_token_input</code> | 400 | The token is not valid as sent: the body, `tier`, `ownerKind`, the permissions, or a field that cannot change; `message` names it | Never |
+| <code id="invalid_scope">invalid_scope</code> | 400 | The token's resources are not `"all"` or a list of at most 100, a zone name is not valid, or an id is not in this workspace | Never |
+| <code id="invalid_window">invalid_window</code> | 400 | A start or expiry time is not an ISO 8601 date and time, the expiry is in the past, or the token would expire before it starts | Never |
+| <code id="invalid_ip">invalid_ip</code> | 400 | The client IP filter is not a list of addresses or ranges, has an entry that is not one, or has more than 50 | Never |
+| <code id="token_create_denied">token_create_denied</code> | 403 | Your role cannot create tokens, or the token is a workspace token and you are not an owner | Never |
+| <code id="token_exceeds_role">token_exceeds_role</code> | 403 | The token would get a permission your role does not have | Never: grant less |
+| <code id="token_widen_denied">token_widen_denied</code> | 403 | Only the member who owns a token can widen it (an owner, for a workspace token), and only while their role can create tokens | Never: narrow or revoke it instead |
+| <code id="token_manage_denied">token_manage_denied</code> | 403 | Only the token's owner, or a workspace owner or admin, can change or revoke it | Never |
+| <code id="token_roll_denied">token_roll_denied</code> | 403 | Only the member who owns a token can roll it (an owner, for a workspace token), and only while their role can create tokens | Never: revoke it instead |
+| <code id="token_limit">token_limit</code> | 409 | The workspace already has 200 live tokens | Never: revoke unused ones first |
+| <code id="token_revoked">token_revoked</code> | 409 | The token is revoked, so it cannot change or roll | Never: create a new one |
+| <code id="token_changed">token_changed</code> | 409 | Someone rolled or revoked the token while you were rolling it | Never as is: reload and check it |
+
+See [API tokens](/account/api-tokens).
+
+## Money
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="insufficient_balance">insufficient_balance</code> | 402 | The available balance of the wallet that pays for this (SMS, Domains or Deploy) cannot cover it. Nothing was charged. For a domain, `message` gives the price and the balance. Deploys, previews, starting a backend, function or datastore, and one-off jobs get it while the Deploy wallet is below zero, with `availableMinor` | After a top-up |
+| <code id="workspace_suspended">workspace_suspended</code> | 402 | Hosting is stopped until the Deploy wallet is topped up | After a top-up |
+| <code id="plan_limit">plan_limit</code> | 403 | The workspace's plan does not allow another project, backend, custom domain, member or live preview. The body adds `limit`, `max`, `used`, `plan`, `upgradeTo` and `upgradeUrl`, the page where an owner changes the plan. Nothing was created | After choosing a plan that allows more, or removing one |
+| <code id="idempotency_key_reuse_mismatch">idempotency_key_reuse_mismatch</code> | 409 | This idempotency key was already used with different content | Never: use a new key for a new request |
+| <code id="price_changed">price_changed</code> | 409 | The price is not the one you were shown: an SMS bundle, a domain or another charge. Nothing was charged | Never as is: check the new price and try again |
+| <code id="meter_not_priced">meter_not_priced</code> | 409 | What you are sending has no price yet, so it cannot be sent; the body adds `meter` | Never, until BWEZE prices it |
+| <code id="invalid_plan">invalid_plan</code> | 400 | `plan` is not `free`, `hobby` or `pro`, or `expectedChargeMinor` (the charge you were shown) is missing | Never |
+| <code id="contact_sales">contact_sales</code> | 400 | Enterprise is set by contract, not chosen | Never: write to hello@bweze.com |
+| <code id="quote_changed">quote_changed</code> | 409 | The plan's charge is not the `expectedChargeMinor` you sent; the body adds the new `quote`. Nothing was charged | Never as is: check the new quote and choose again |
+| <code id="plan_changed">plan_changed</code> | 409 | Another request changed the plan at the same moment | Never as is: reload and check the plan |
+| <code id="invalid_product">invalid_product</code> | 400 | Not a product BWEZE has: `platform`, `sms` or `domains` | Never |
+| <code id="invalid_amount">invalid_amount</code> | 400 | The amount is not more than zero | Never |
+| <code id="same_wallet">same_wallet</code> | 400 | A transfer names the same wallet twice | Never |
+| <code id="wallets_merged">wallets_merged</code> | 409 | The wallets are merged into one, so there is nothing to transfer | Never |
+| <code id="wallet_mode_unchanged">wallet_mode_unchanged</code> | 409 | The wallets are already merged, or already separate | Never |
+| <code id="balance_to_required">balance_to_required</code> | 400 | Separating merged wallets needs `balanceTo`: the wallet that keeps the balance (`platform`, `sms` or `domains`) | Never: send `balanceTo` |
+| <code id="invalid_month">invalid_month</code> | 400 | A statement month is not `YYYY-MM` | Never |
+| <code id="unknown_bundle">unknown_bundle</code> | 404 | No SMS bundle with that id is for sale | Never |
+| <code id="invalid_auto_reload">invalid_auto_reload</code> | 400 | Auto reload's payer is not a Rwandan MTN or Airtel number, the threshold is below 0, a request is under 1,000 RWF, or the monthly cap is less than one request | Never |
+| <code id="allowance_unavailable">allowance_unavailable</code> | 409 | The free allowance cannot be unlocked: the workspace has it already, you are not an owner, you have no verified Rwandan mobile number, or your number already unlocked it for another workspace | Never |
+| <code id="simulate_disabled">simulate_disabled</code> | 403 | Simulated top-ups are switched off; they never credit a wallet in production | Never: top up with mobile money |
+
+See [Billing](/account/billing).
+
+## Requests
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="invalid">invalid</code>, <code id="invalid_request">invalid_request</code> | 400 | The body is not valid JSON, a field is missing or wrong (`message` names it), or a change changes nothing | Never: fix the body |
+| <code id="invalid_name">invalid_name</code> | 400 | A name breaks the naming rules (backends: 2-31 lowercase letters, digits and hyphens) | Never |
+| <code id="invalid_type">invalid_type</code> | 400 | A project `type` other than `frontend` or `backend` | Never |
+| <code id="not_found">not_found</code> | 404 | No such resource, or the token cannot see it | Never |
+| <code id="invalid_body">invalid_body</code> | 400 | The body is not JSON, or a field has the wrong type; `message` says which | Never: fix the body |
+| <code id="name_taken">name_taken</code> | 409 | A project with that name already exists in the workspace | Never: pick another name |
+| <code id="duplicate_name">duplicate_name</code> | 400 | A backend or datastore with that name already exists in the workspace, or a function with that name in the project | Never: pick another name |
+| <code id="too_large">too_large</code> | 413 | `bweze.json` is larger than 256 KiB | Never |
+
+## Workspaces and account
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="confirmation_mismatch">confirmation_mismatch</code> | 400 | The confirmation does not match: the workspace's name, or your account's email | Never: type it exactly |
+| <code id="already_deleted">already_deleted</code> | 409 | The workspace is already deleted | Never |
+| <code id="workspace_not_deletable">workspace_not_deletable</code> | 409 | A wallet owes money, the workspace holds a registered domain, or a top-up is still being paid; the body adds `blockers` | After clearing what `blockers` lists |
+| <code id="workspace_mismatch">workspace_mismatch</code> | 409 | The `X-Bweze-Workspace` header names another workspace than the one you act in: the dashboard tab still shows a workspace you switched away from (in another tab) or were removed from, or the API key belongs to another workspace | Never as is: reload the dashboard, or use a key from that workspace |
+| <code id="only_workspace">only_workspace</code> | 409 | It is your only workspace | Never: create or join another first, or delete your account |
+| <code id="workspace_deleted">workspace_deleted</code> | 410 | The workspace was deleted: it sends, buys and is charged nothing | After it is restored |
+| <code id="no_owner_left">no_owner_left</code> | 409 | None of the deleted workspace's owners still has an account | Never: write to hello@bweze.com |
+| <code id="restore_window_closed">restore_window_closed</code> | 410 | The workspace's 7 days to restore are over; it is deleted for good | Never |
+| <code id="account_not_deletable">account_not_deletable</code> | 409 | A workspace holds your account's delete back; `message` names it and why | After that workspace has another owner or is deleted |
+| <code id="reauthentication_required">reauthentication_required</code> | 403 | Deleting an account needs a sign-in in the last 15 minutes | After confirming it's you (a passkey or a new email link) |
+| <code id="last_product">last_product</code> | 409 | A workspace keeps at least one product | Never: turn another on first |
+| <code id="invalid_source">invalid_source</code> | 400 | `source` is not `signup` or `settings` | Never |
+| <code id="invalid_step">invalid_step</code> | 400 | An onboarding `step` is not lowercase words joined by hyphens, at most 48 characters | Never |
+| <code id="invalid_done">invalid_done</code> | 400 | `done` is not `true` or `false` | Never |
+
+See [Workspaces and roles](/account/workspaces).
+
+## Deploy, services and jobs
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="invalid_port">invalid_port</code> | 400 | A port outside 1-65535, or a port on a worker or cron job (they listen on none) | Never |
+| <code id="invalid_cron_schedule">invalid_cron_schedule</code> | 400 | Not a five-field cron schedule | Never |
+| <code id="invalid_timeout">invalid_timeout</code> | 400 | A time limit outside what the endpoint allows, or a run time limit on a service that is not a cron job | Never |
+| <code id="command_required">command_required</code> | 400 | No command to run | Never |
+| <code id="invalid_command">invalid_command</code> | 400 | The command is not text, is longer than 4,096 characters, or contains a NUL character | Never |
+| <code id="no_container">no_container</code> | 409 | The project has no running container for a Terminal command | After a deploy |
+| <code id="not_deployed">not_deployed</code> | 409 | A job runs on the service's live release, and it has none yet | After a deploy |
+| <code id="not_cancellable">not_cancellable</code> | 409 | A pre-deploy command cannot be cancelled; it fails its deploy at its time limit | Never |
+| <code id="already_finished">already_finished</code> | 409 | The job you tried to cancel already finished | Never |
+| <code id="too_many_jobs">too_many_jobs</code> | 429 | Three jobs are already running on this service | Later, when one ends |
+| <code id="confirmation_required">confirmation_required</code> | 400 | Deleting a backend needs `confirm` set to its name | Never: send the confirmation |
+| <code id="hosting_unavailable">hosting_unavailable</code> | 503 | The hosting engine could not be reached | Later |
+| <code id="secrets_unavailable">secrets_unavailable</code> | 503 | Encrypted settings could not be read just now | Later |
+| <code id="invalid_repo">invalid_repo</code> | 400 | Not a GitHub https URL (`https://github.com/owner/repo`) | Never |
+| <code id="repo_not_accessible">repo_not_accessible</code> | 400 | The BWEZE GitHub app is not installed on that repository | After installing the app on it |
+| <code id="github_not_connected">github_not_connected</code> | 400 | The repository is private and the workspace's GitHub connection cannot read it | After reconnecting GitHub in Settings |
+| <code id="branch_not_found">branch_not_found</code> | 400 | The branch is not in the repository | Never: fix the branch |
+| <code id="invalid_service_kind">invalid_service_kind</code> | 400 | A service `type` other than `web`, `private`, `worker` or `cron` | Never |
+| <code id="invalid_build_mode">invalid_build_mode</code> | 400 | A static site that is not a web service | Never |
+| <code id="invalid_env">invalid_env</code> | 400 | An environment variable name is not valid or is one a function may not set, a value is longer than 4,096 characters, or there are more than 100 | Never |
+| <code id="invalid_env_target">invalid_env_target</code> | 400 | `target` is not `production` or `preview` | Never |
+| <code id="invalid_attempts">invalid_attempts</code> | 400 | Attempts are not a whole number from 1 to 10, or `cronMaxAttempts` was set on a service that is not a cron job | Never |
+| <code id="invalid_sleep_window">invalid_sleep_window</code> | 400 | `sleepAfterMinutes` is not whole minutes from 5 to 1,440, or the service is not a web service (only web services sleep) | Never |
+| <code id="previews_web_only">previews_web_only</code> | 400 | Only a web service gets previews | Never |
+| <code id="already_live">already_live</code> | 409 | That release is already live | Never |
+| <code id="pre_deploy_not_passed">pre_deploy_not_passed</code> | 409 | The release's pre-deploy command never succeeded, so a rollback cannot make it live | Never: roll back to another release |
+| <code id="not_on_engine">not_on_engine</code> | 409 | The service is not set up on BWEZE's hosting engine | Never: write to hello@bweze.com |
+| <code id="no_source">no_source</code> | 400 | The project has no service yet, so a blueprint needs `repo` and `branch` | Never: send them |
+| <code id="unavailable">unavailable</code> | 409 | The service's logs could not be read; `message` says why | Later |
+| <code id="nothing_to_attach">nothing_to_attach</code> | 400 | Attaching to a project needs an `appId`, a `backendId` or both | Never |
+| <code id="attach_target_not_found">attach_target_not_found</code> | 404 | The app or backend to attach is not in this workspace | Never |
+| <code id="project_not_empty">project_not_empty</code> | 409 | The project still has backends, apps, functions or datastores; the body adds `blockers` | After removing them |
+| <code id="not_frontend">not_frontend</code> | 400 | Only a frontend project uses a backend | Never |
+| <code id="env_taken">env_taken</code> | 409 | The service already has a datastore on that variable | Never: link it on another `env` |
+| <code id="cluster_mismatch">cluster_mismatch</code> | 409 | The service and the datastore run on different clusters | Never |
+| <code id="backend_deleting">backend_deleting</code> | 409 | The backend is being deleted | Never |
+| <code id="read_only_violation">read_only_violation</code> | 400 | A query run in the SQL editor's read-only mode contains a write or DDL statement | Never as is: turn read-only off to change data |
+| <code id="auth_enabled">auth_enabled</code> | 409 | Bweze Auth is already on for this backend | Never |
+| <code id="auth_image_missing">auth_image_missing</code> | 409 | The backend's cluster has no Bweze Auth image yet, so it cannot be turned on | Never as is: write to hello@bweze.com |
+| <code id="auth_not_enabled">auth_not_enabled</code> | 404, 409 | Bweze Auth is not on for this backend | Never: turn it on first |
+| <code id="invalid_auth_settings">invalid_auth_settings</code> | 400 | A Bweze Auth setting or secret is not valid; `message` names it | Never |
+| <code id="auth_secret_missing">auth_secret_missing</code> | 400 | A sign-in provider is on without its client secret | Never: add the secret |
+| <code id="users_not_copied">users_not_copied</code> | 409 | Sign-in cannot switch to Bweze Auth before the existing users are copied | After copying the users |
+| <code id="auth_primary">auth_primary</code> | 409 | Sign-in uses Bweze Auth, so it cannot be turned off | Never as is: switch sign-in back to the legacy auth first |
+
+See [Services](/deploy/services), [Jobs and cron](/deploy/jobs) and [Bweze Auth](/deploy/bweze-auth).
+
+## Messaging
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="invalid_recipient">invalid_recipient</code> | 400 | `to` is not a phone number BWEZE can send to; `reason` says why (`too_short`, `unknown_range`, ...) | Never |
+| <code id="not_mobile">not_mobile</code> | 400 | `to` is a Rwandan landline | Never |
+| <code id="empty_body">empty_body</code> | 400 | The message would be empty, or a WhatsApp template was sent with another channel and no `body` | Never |
+| <code id="message_too_long">message_too_long</code> | 400 | More than 10 segments | Never: shorten it |
+| <code id="invalid_channel">invalid_channel</code> | 400 | `channel` is not `sms`, `whatsapp`, `rcs`, `auto` or a list of them, each once | Never |
+| <code id="invalid_whatsapp">invalid_whatsapp</code> | 400 | `whatsapp` is not a template name with an optional `language` and a list of `params` | Never |
+| <code id="invalid_fallback">invalid_fallback</code> | 400 | `fallbackAfterSeconds` is not a whole number from 10 to 86,400 | Never |
+| <code id="recipient_opted_out">recipient_opted_out</code> | 409 | The recipient texted STOP | Never, until they opt back in |
+| <code id="channel_not_connected">channel_not_connected</code> | 409 | The channel is not set up: no WhatsApp number is connected, or RCS, which is not available yet | Never: connect the number, or add `sms` after it |
+| <code id="whatsapp_window_closed">whatsapp_window_closed</code> | 409 | Free-form WhatsApp text outside the 24-hour window | Never as is: send a `whatsapp.template`, or add `sms`, with a new idempotency key |
+| <code id="whatsapp_template_error">whatsapp_template_error</code> | 400, 503 | The template is not in your WhatsApp Business Account in that language, is not approved, or the account id is missing. 503 when Meta could not be asked | Never as is; 503: later |
+| <code id="whatsapp_rejected">whatsapp_rejected</code> | 400 | WhatsApp refused the request; `message` says why | Never as is: fix the cause, then send with a new idempotency key |
+| <code id="recipient_unreachable">recipient_unreachable</code> | 422 | The number cannot get it on WhatsApp: it is not on WhatsApp, blocked or opted out of your business, or reached WhatsApp's limit for marketing messages | Never on WhatsApp: add `sms`, with a new idempotency key |
+| <code id="whatsapp_error">whatsapp_error</code> | 503 | WhatsApp did not answer, or refused for a reason on its side or the sender's | Later, with a new idempotency key; if it keeps failing, connect the number again (its access token may have expired) |
+| <code id="channel_unavailable">channel_unavailable</code> | 503 | The channel cannot send just now | Later, with the same idempotency key |
+| <code id="messaging_rejected">messaging_rejected</code> | 502 | The SMS gateway refused the message; `message` says why. The message is `failed` and nothing is charged | Never as is: fix the cause, then send with a new idempotency key |
+| <code id="messaging_unavailable">messaging_unavailable</code> | 503 | A [Verify](/sms/verify) code could not go out by SMS because the SMS gateway is not connected. An SMS send never gets it: with no gateway connected it is queued (`202`), and a gateway that cannot be reached is a [`500 internal_error`](#internal_error) | Later |
+| <code id="invalid_whatsapp_account">invalid_whatsapp_account</code> | 400 | Connecting WhatsApp needs the `phoneNumberId`, `accessToken` and `appSecret` from your Meta app | Never |
+| <code id="whatsapp_connection_failed">whatsapp_connection_failed</code> | 400 | WhatsApp did not accept those credentials; `message` says why | Never as is: check them in your Meta app |
+| <code id="whatsapp_number_taken">whatsapp_number_taken</code> | 409 | That WhatsApp number is connected to another workspace | Never |
+| <code id="invalid_webhook_url">invalid_webhook_url</code> | 400 | The webhook URL is not a full https URL to a public address, or has credentials in it | Never |
+| <code id="invalid_webhook_events">invalid_webhook_events</code> | 400 | An event is not one BWEZE sends, or `*` | Never |
+| <code id="too_many_webhooks">too_many_webhooks</code> | 409 | The workspace already has 10 webhook endpoints | Never: delete one first |
+| <code id="invalid_period">invalid_period</code> | 400 | `period` is not `24h`, `7d` or `30d` | Never |
+
+When a send tried more than one channel, the error is the last channel's and
+`attempts` lists why each one was passed over. See
+[Messaging](/sms/messaging#channels-and-fallback).
+
+## Verify
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="country_not_allowed">country_not_allowed</code> | 403 | The number is outside the countries the Verify app allows (Rwanda only without an app) | Never: allow the country in a Verify app |
+| <code id="invalid_code">invalid_code</code> | 400 | `code` is not 4 to 10 digits | Never |
+| <code id="invalid_code_length">invalid_code_length</code> | 400 | `codeLength` is not 4 to 10 | Never |
+| <code id="verify_too_soon">verify_too_soon</code> | 429 | Less than 30 seconds since the last code; `retryAfter` says how long to wait | Later, after `retryAfter` seconds |
+| <code id="verify_max_sends">verify_max_sends</code> | 429 | The verification already sent 5 codes | Later, once it expires (`retryAfter`) |
+| <code id="verify_rate_limited">verify_rate_limited</code> | 429 | 5 verifications for this number in the last hour | Later, after `retryAfter` seconds |
+| <code id="verify_in_progress">verify_in_progress</code> | 409 | Another request is sending a code to this number right now | Later, in a moment |
+| <code id="verification_not_found">verification_not_found</code> | 404 | No verification with that `id`, or none for that number | Never |
+| <code id="verify_app_not_found">verify_app_not_found</code> | 404 | No Verify app with that `appId` | Never |
+| <code id="verify_unavailable">verify_unavailable</code> | 503 | Verify is not switched on just now | Later |
+| <code id="invalid_verify_app">invalid_verify_app</code> | 400 | A Verify app setting is out of range; `message` names it (`name` 1 to 30 characters, `codeLength` 4 to 10, `ttlSeconds` 60 to 3,600, `channels`, `locale` `en`, `rw` or `fr`, `senderId` up to 11 letters and digits) | Never |
+| <code id="too_many_verify_apps">too_many_verify_apps</code> | 409 | The workspace already has 50 Verify apps | Never: delete one first |
+
+See [Verify](/sms/verify).
+
+## Domains and DNS
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="invalid_domain">invalid_domain</code> | 400 | Not a domain name BWEZE accepts | Never |
+| <code id="domain_not_sold">domain_not_sold</code> | 400, 409 | BWEZE does not sell this suffix, or it is a subdomain. 409 on a renewal: BWEZE no longer sells the domain's suffix | Never |
+| <code id="registrant_required">registrant_required</code> | 400 | No owner details sent and none saved for the workspace | Never: send `registrant` |
+| <code id="invalid_registrant">invalid_registrant</code> | 400 | An owner field is missing or malformed; `message` names it | Never |
+| <code id="domain_taken">domain_taken</code> | 409 | The domain is already registered | Never |
+| <code id="domain_unavailable">domain_unavailable</code> | 409 | The domain is already being bought through BWEZE | Never |
+| <code id="domain_reserved">domain_reserved</code> | 409 | That `*.bweze.app` name is in use or reserved | Never: pick another name |
+| <code id="invalid_record">invalid_record</code>, <code id="invalid_dns_input">invalid_dns_input</code> | 400 | A DNS record's name, type or value is not valid. A TTL is never refused: one under 60 or over 86,400 is set to the nearer of the two ([TTL](/domains/dns#ttl)) | Never |
+| <code id="zone_exists">zone_exists</code> | 409 | That zone already exists | Never |
+| <code id="dns_unavailable">dns_unavailable</code> | 503 | The nameservers could not be reached | Later |
+| <code id="invalid_years">invalid_years</code> | 400 | `years` is not a whole number from 1 to 10 | Never |
+| <code id="auth_code_required">auth_code_required</code> | 400 | A transfer needs the transfer code from the current registrar | Never: send it |
+| <code id="not_registered">not_registered</code> | 409 | Only a registered domain renews; this one is still being registered, failed or expired, and `message` says which | Never as is |
+| <code id="privacy_set_by_registry">privacy_set_by_registry</code> | 409 | The .rw registry hides every registrant's details, so privacy cannot be turned off | Never |
+| <code id="purchases_paused">purchases_paused</code> | 503 | Buying, renewing and transferring domains is paused for a few minutes while BWEZE billing cannot be reached. Search, DNS and your domains keep working. If the attempt was charged, the money goes back to the Domains wallet on its own | Later |
+| <code id="invalid_zone">invalid_zone</code> | 400 | Not a domain name, like `uwase.rw` | Never |
+| <code id="zone_unverified">zone_unverified</code> | 409 | BWEZE could not see that you control the domain; the body adds `verification` with the TXT record to add | After adding the TXT record, or pointing the nameservers at BWEZE |
+| <code id="domains_unavailable">domains_unavailable</code> | 503 | The Domains service did not answer, so the workspace's zones and domains could not be checked | Later |
+
+See [Domains](/domains) and [DNS](/domains/dns).
+
+## Anything else
+
+| Code | Status | Meaning | Retry? |
+| --- | --- | --- | --- |
+| <code id="internal_error">internal_error</code> | 500 | Something broke on BWEZE's side | Later; if it keeps happening, write to hello@bweze.com with the time and the request |
+| <code id="core_unavailable">core_unavailable</code> | 503 | The SMS or Domains API could not reach the rest of BWEZE | Later |
+| <code id="core_error">core_error</code> | The status BWEZE answered | The SMS or Domains API got an error from the rest of BWEZE with no code; `message` gives its status | Later |

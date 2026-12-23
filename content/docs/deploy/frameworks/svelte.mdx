@@ -1,0 +1,179 @@
+---
+title: Svelte
+description: Sign users in and read their data from a BWEZE backend in a SvelteKit app, using @bweze/platform.
+icon: Flame
+---
+
+This guide builds a SvelteKit page where a user signs in and keeps notes in
+their [backend](/deploy/backends). The SDK runs in the browser: it keeps the access
+token in memory and the refresh token in an httpOnly cookie the backend sets.
+
+## 1. Create the app and install the SDK
+
+```npm
+npx sv create my-app --template minimal --types ts
+cd my-app
+npm install @bweze/platform
+```
+
+## 2. Connect it to your backend
+
+Take the backend's URL and anon key from its page in
+the [BWEZE dashboard](dashboard:/). SvelteKit exposes variables
+that start with `PUBLIC_` to browser code:
+
+```bash title=".env"
+PUBLIC_BWEZE_URL=https://your-backend.bweze.app
+PUBLIC_BWEZE_ANON_KEY=anon_...
+```
+
+The anon key is safe in browser code: what it can reach is limited by your
+row-level security policies. Link the folder, so the CLI and your coding agent
+act on that backend:
+
+```npm
+npx bweze link --project-id <your-project-id>
+```
+
+## 3. Create a table
+
+```npm
+npx bweze db migrations new create-notes
+```
+
+Put this in the new `migrations/<version>_create-notes.sql`, then apply it
+with `npx bweze db migrations up --all`:
+
+```sql
+create table notes (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid(),
+  body text not null,
+  created_at timestamptz not null default now()
+);
+alter table notes enable row level security;
+create policy "own notes" on notes for all to authenticated
+  using (owner = auth.uid()) with check (owner = auth.uid());
+grant select, insert, update, delete on notes to authenticated;
+```
+
+## 4. Create the client
+
+```ts title="src/lib/bweze.ts"
+import { createClient } from '@bweze/platform';
+import { PUBLIC_BWEZE_ANON_KEY, PUBLIC_BWEZE_URL } from '$env/static/public';
+
+export const bweze = createClient({
+  baseUrl: PUBLIC_BWEZE_URL,
+  anonKey: PUBLIC_BWEZE_ANON_KEY,
+});
+```
+
+Use this client in the browser only (in `onMount` and event handlers): a
+module-level client on the server would be shared by every request.
+
+## 5. Sign in and keep notes
+
+```svelte title="src/routes/+page.svelte"
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import type { UserSchema } from '@bweze/platform';
+  import { bweze } from '$lib/bweze';
+
+  type Note = { id: string; body: string };
+
+  let user = $state<UserSchema | null>(null);
+  let notes = $state<Note[]>([]);
+  let error = $state<string | null>(null);
+  let email = $state('');
+  let password = $state('');
+  let body = $state('');
+
+  // Restores the session from the refresh cookie, and finishes an OAuth
+  // sign-in when the URL carries one.
+  onMount(async () => {
+    const { data } = await bweze.auth.getCurrentUser();
+    user = data.user;
+    if (user) await loadNotes();
+  });
+
+  async function loadNotes() {
+    const { data, error: err } = await bweze.database
+      .from('notes')
+      .select('id, body')
+      .order('created_at', { ascending: false });
+    if (err) error = err.message;
+    else notes = data ?? [];
+  }
+
+  async function authenticate(signingUp: boolean) {
+    const credentials = { email, password };
+    const { error: err } = signingUp
+      ? await bweze.auth.signUp(credentials)
+      : await bweze.auth.signInWithPassword(credentials);
+    if (err) return (error = err.message);
+    const { data } = await bweze.auth.getCurrentUser();
+    user = data.user;
+    if (user) await loadNotes();
+  }
+
+  async function addNote(event: SubmitEvent) {
+    event.preventDefault();
+    const { data, error: err } = await bweze.database
+      .from('notes')
+      .insert([{ body }])
+      .select('id, body');
+    if (err) return (error = err.message);
+    notes = [...(data ?? []), ...notes];
+    body = '';
+  }
+
+  async function signOut() {
+    await bweze.auth.signOut();
+    user = null;
+    notes = [];
+  }
+</script>
+
+{#if !user}
+  <form onsubmit={(event) => { event.preventDefault(); authenticate(false); }}>
+    <input bind:value={email} type="email" placeholder="Email" required />
+    <input bind:value={password} type="password" placeholder="Password" required />
+    <button>Sign in</button>
+    <button type="button" onclick={() => authenticate(true)}>Sign up</button>
+  </form>
+{:else}
+  <p>Signed in as {user.email}</p>
+  <button onclick={signOut}>Sign out</button>
+  <form onsubmit={addNote}>
+    <input bind:value={body} placeholder="A note" required />
+    <button>Add</button>
+  </form>
+  <ul>
+    {#each notes as note (note.id)}
+      <li>{note.body}</li>
+    {/each}
+  </ul>
+{/if}
+{#if error}<p>{error}</p>{/if}
+```
+
+`npm run dev` and open http://localhost:5173. This uses Svelte 5's runes
+(`$state`); on Svelte 4, use plain `let` variables and `on:submit`.
+
+For Google or GitHub sign-in, call
+`bweze.auth.signInWithOAuth('google', { redirectTo: window.location.origin })`
+and add that URL to the backend's allowed redirect URLs under
+**Authentication**. The browser comes back with a `bweze_code` in the URL,
+and the next `getCurrentUser()` exchanges it for a session.
+
+## Build it with your agent
+
+```bash
+npx bweze mcp install      # the BWEZE MCP server in your agents' config
+npx bweze skills install   # the BWEZE skills, which know this SDK
+```
+
+Then ask, for example: "Add a notes table with row-level security so each
+user sees only their own, and a page in this SvelteKit app to add and list
+them." See [MCP and agent skills](/mcp).

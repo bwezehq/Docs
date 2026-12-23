@@ -1,0 +1,196 @@
+---
+title: Billing
+description: One prepaid wallet per product (Deploy, SMS, Domains) or one merged wallet, plans and usage credit, top-ups, auto reload, SMS bundles, your available balance, and what happens when a wallet runs out.
+icon: Wallet
+---
+
+Deploy, SMS and Domains are billed separately. Each has its own **prepaid
+wallet in RWF**, or a workspace can merge them into one. You top a wallet up,
+usage is charged to it as you go, and there are no invoices to chase. Prices
+and plans are on [Pricing](/account/pricing).
+
+<Callout title="The dashboard still says Platform">
+  BWEZE Deploy used to be called BWEZE Platform. Until the dashboard catches
+  up, the Deploy wallet is the **Platform** wallet there, on **Billing ›
+  Platform billing**.
+</Callout>
+
+## Wallets
+
+| Wallet | Pays for |
+| --- | --- |
+| Deploy | The plan's monthly minimum, and Deploy usage: apps, previews, backends, functions and datastores |
+| SMS | SMS, WhatsApp and RCS messages, Verify codes, and SMS bundles |
+| Domains | Domain registrations, a year at a time |
+
+Each wallet only pays for its own product, so running out of SMS money never
+stops an app, and hosting never spends what you set aside for domains.
+
+- **Merge them** under **Billing** in the BWEZE dashboard: every balance moves into
+  one wallet that pays for all three products, with one statement. Workspaces
+  made before wallets were split started merged, so their one wallet kept
+  paying for everything.
+- **Separate them** again under **Billing**: the merged balance goes to the
+  wallet you pick. What a product already owes stays owed by that product.
+- **Move money** between separate wallets under **Billing**, never more than
+  the wallet it comes from can spare.
+
+Merging, separating and moving money are recorded in the ledger as transfers;
+nothing is charged for them. Each wallet has a monthly **statement**: what it
+held on the 1st, every movement, and what it held at the end. A merged
+wallet's statement has a section per product. Each line says what it paid
+for: a product (Deploy, SMS or Domains, refunds included), or a top-up, a
+transfer, a referral reward, or an **adjustment by BWEZE** (a credit or
+correction BWEZE support made to the wallet, with its note).
+
+## Plans and usage credit
+
+A workspace is on **Free**, **Hobby**, **Pro** or **Enterprise** (see
+[Pricing](/account/pricing#plans) for their minimums and limits). Owners choose
+on **Billing › Platform billing** in the BWEZE dashboard.
+
+- **The 1st.** Hobby and Pro take their monthly minimum from the Deploy
+  wallet on the 1st (UTC) and give all of it back as **usage credit** for
+  that month. Free takes nothing.
+- **Credit first.** Deploy usage spends the month's credit first, then the
+  Deploy wallet, at the same list price. Credit left at the end of the month
+  ends with it. SMS and Domains never spend credit, even when the wallets are
+  merged.
+- **Changing plans.** A higher plan starts at once and is charged for the days
+  left in the month, that day included (Pro chosen on 18 November from Hobby
+  costs 13/30 of the 20,000 RWF difference: 8,667 RWF), all of it as credit.
+  The dashboard shows the exact charge before you confirm. A lower plan starts
+  on the 1st; until then new resources stay within its limits.
+- **If the Deploy wallet can't pay on the 1st**, the workspace is on Free
+  for that month and owners are emailed. Nothing is stopped, though web services
+  [sleep when idle](/deploy/services#sleep-when-idle) as on Free, and custom
+  domains have 7 days (see **Limits** below);
+  choose the plan again after a top-up and the rest of the month is charged
+  by days.
+- **Limits** count what a workspace has at once: projects, backends, custom
+  domains, members and live previews. A new one beyond the plan is refused
+  with [`403 plan_limit`](/api/errors#plan_limit). On a lower plan nothing you
+  already have is removed, except custom domains over its limit: owners get an
+  email, the domains keep serving for 7 days, and then the newest ones over the
+  limit are detached. Upgrade, or detach some yourself, before that day to
+  choose which stay. `*.bweze.app` names always stay.
+
+## Top up
+
+Workspace owners top up under **Billing** in the BWEZE dashboard: open the
+wallet's page (**Platform billing**, **SMS billing** or **Domains billing**),
+enter an amount and approve the payment on your phone (mobile money) or by
+card. The wallet is credited once the payment settles, and the top-up appears
+in its transactions. With merged wallets there is one wallet to top up.
+
+Settlement is idempotent: a payment confirmation that arrives twice credits
+the wallet once, and the amount credited is always the one BWEZE recorded
+when you started the top-up.
+
+### Auto reload
+
+Owners can turn on **auto reload** for each wallet: a threshold, an amount, a
+mobile money number and a monthly cap. When what the wallet can pay falls
+below the threshold, BWEZE sends a payment request for the amount to that
+number, and the payer approves it with their PIN: nothing is taken without
+that. One request is live at a time (30 minutes), requests stop at the monthly
+cap, and after three go unanswered in a day auto reload pauses and emails the
+owners. On a month's last day the Deploy wallet's auto reload also requests
+enough for the plan's next minimum. Merged wallets have one auto reload, set
+on **Billing › Platform billing**.
+
+## SMS bundles
+
+Owners can buy SMS ahead on **Billing › SMS billing**, from the SMS wallet:
+1,000, 10,000 or 100,000 segments at a lower price per segment
+([Pricing](/account/pricing#sms-bundles)), each valid for 12 months. Sends use
+bundle segments before the per-segment price, the bundle that expires first
+first. Bundles pay for SMS segments only, not WhatsApp or RCS, and unused
+segments end when the bundle expires.
+
+## Your available balance
+
+Each wallet has its own available balance: what it holds, minus what it
+already owes.
+
+- **Deploy:** the wallet, plus this month's plan credit left, minus
+  **unsettled usage** (hosting used today, charged once the UTC day ends).
+- **SMS:** the wallet minus **holds**: each SMS or WhatsApp send reserves its
+  cost (or its bundle segments) until it is charged or released, so two sends
+  at once can never spend the same money. A WhatsApp message is charged once
+  delivered ([Messaging](/sms/messaging#what-is-billed)).
+- **Domains:** the wallet.
+- **Merged:** one wallet, owing everything above; plan credit still only
+  counts for Deploy usage.
+
+SMS and WhatsApp sends check the SMS wallet first; domain purchases check the
+Domains wallet; plan upgrades check what the Deploy wallet alone can pay
+(credit never pays them). Each is refused, with nothing
+charged, when it cannot be covered (`402 insufficient_balance`). They never
+take a wallet below zero.
+
+<span id="when-the-platform-wallet-runs-low" />
+
+## When the Deploy wallet runs low
+
+BWEZE estimates how long the Deploy wallet's available balance lasts at your
+hosting's recent spend: the last day's average, or the last 3 hours' when that
+is higher, after what is left of this month's free allowance. When it would
+run out within **3 days**, owners get one email saying when, and the dashboard
+shows it on the home page and the Billing page. The warning clears once a
+top-up (or less running) makes it last more than 6 days. The SMS and Domains
+wallets have no warning: they are only spent by a send or a purchase, which
+is refused when the money is not there.
+
+<span id="when-the-platform-wallet-runs-out" />
+
+## When the Deploy wallet runs out
+
+Hosting is different: an app keeps running while it uses money, so its usage
+can take the Deploy wallet's available balance **below zero**. Only the
+Deploy wallet stops hosting; an empty SMS or Domains wallet never does. When
+that happens:
+
+1. **Grace.** Owners are emailed, and everything keeps running for **24
+   hours**. The dashboard shows how much is owed. Nothing new starts until
+   the balance is back at zero: deploys, previews, new or restarted backends,
+   functions and datastores, and one-off jobs are refused with
+   `402 insufficient_balance`. A push still shows in the deploy history, as
+   cancelled with the reason. Stopping, deleting and rolling back always work.
+2. **Stopped.** If the balance is still below zero after 24 hours, apps and
+   previews scale to zero, backends stop, and queued jobs wait. **Nothing is
+   deleted** for 30 days (step 4), and nothing is charged while hosting is
+   stopped, storage included. New jobs are refused with `402 workspace_suspended`. Visitors
+   to your apps, backends and functions get a "This site is paused" page
+   (HTTP 503) that does not say why; the reason is only in your dashboard.
+3. **Resumed.** As soon as a top-up (or a transfer from another wallet)
+   brings the balance back to zero or above, everything starts again. Owners
+   are emailed at each step; admins too, if the workspace opts in.
+4. **Projects removed after 30 days.** If the balance is still below zero 30
+   days after hosting stopped, BWEZE removes the workspace's projects: apps
+   (with their previews), functions, datastores, cron jobs and custom domains
+   are deleted, and each backend is deleted after a final backup. The date is
+   set when hosting stops and never moves; owners are emailed it then, a week
+   before and a day before, and the dashboard shows it. The workspace, its
+   members, every wallet, SMS and domains are kept, and **what is owed stays
+   owed**: new projects and deploys are refused until it is paid. If you need
+   a backend's data after a removal, write to support.
+
+## Domains
+
+Buying, renewing or transferring in a domain takes its price from the Domains
+wallet at once (a `product_charge` named after the domain). If it cannot be
+done, the full price goes back to that wallet (a `product_refund`). See
+[Domains](/domains).
+
+## Who can do what
+
+| | Owner | Admin | Developer | Member |
+| --- | --- | --- | --- | --- |
+| See balances, transactions and statements | Yes | Yes | No | Yes |
+| Top up | Yes | No | No | No |
+| Merge, separate or move money between wallets | Yes | No | No | No |
+| Choose a plan, set auto reload, buy SMS bundles | Yes | No | No | No |
+
+See [Workspaces](/account/workspaces) for the roles. API tokens can never top up
+or touch billing.

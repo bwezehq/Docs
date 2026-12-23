@@ -1,0 +1,157 @@
+---
+title: Contacts
+description: Keep the people you text, with their own fields for merge tags, in groups. Import a CSV with a report of every row, export, archive.
+icon: Contact
+---
+
+Contacts are the numbers a workspace sends to, each with a name, values for
+your own fields, the groups it is in and where the person agreed to be
+messaged. Send to them one group at a time with a [bulk send](/sms/bulk)
+or a [campaign](/sms/campaigns), and fill each text with their values
+through merge tags.
+
+The dashboard has them under **SMS › Contacts** (Active, Groups, Fields,
+Archived). Every call below takes a secret token (`bw_sk_...`): reading needs
+`message:read`, changing needs `message:send`.
+
+## Contacts - `/v1/contacts`
+
+```json
+{
+  "phone": "0788123456",
+  "name": "Aline Uwase",
+  "fields": { "city": "Kigali", "plan": "Gold" },
+  "groups": ["grp_..."],
+  "consent": { "source": "Shop sign-up sheet" }
+}
+```
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/contacts` | Newest first. `?q=` searches number and name, `?group=`, `?archived=true`, `?optedOut=true`, `?limit=` (up to 200) and `?before=` for the next page (`nextCursor`). Answers `counts` (active, archived, opted out) too |
+| `POST /v1/contacts` | Adds one. `409 contact_exists` when the number is already a contact |
+| `GET`, `PATCH`, `DELETE /v1/contacts/{id}` | Reads, changes, or forgets one |
+| `POST /v1/contacts/{id}/archive`, `/unarchive` | Archived contacts stay saved but are left out of group sends |
+| `GET /v1/contacts/export` | Every contact as CSV: phone, name, each field, groups, opt-out and consent. `?group=` and `?archived=true` narrow it |
+
+A number is stored the same way however it was typed (see
+[Numbers](/sms/messaging#numbers)). Landlines and numbers outside Rwanda are
+refused as `400 not_mobile` and `400 country_not_allowed`.
+
+Deleting a contact forgets its name, values and groups. If the person had
+opted out, BWEZE still keeps the number as opted out, so nobody can message it
+by adding it again.
+
+## Opt-outs
+
+A contact who replies **STOP** (or *hagarika*, see
+[Opt-out](/sms/messaging#opt-out)) shows as opted out and is skipped by every bulk
+send and campaign, with no charge. You cannot opt someone back in: they do it
+by replying **START**.
+
+## Fields - `/v1/fields`
+
+Your own columns: a city, a plan, a birthday. Each has a `key` that is also its
+merge tag, `{{contact.city}}`.
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/fields` | Every field |
+| `POST /v1/fields` | `{ label, key?, type, options?, featured? }`. The key is made from the label when left out ("Date of birth" is `date_of_birth`) |
+| `PATCH`, `DELETE /v1/fields/{id}` | Changes a field, or deletes it and its value on every contact |
+
+`type` is `text`, `number`, `date` (`YYYY-MM-DD`) or `select` (one of
+`options`). A value that does not fit its type is left out and reported. A
+workspace has at most 50 fields. `name`, `first_name`, `phone`, `groups` and
+the other words a contact already uses cannot be keys.
+
+## Groups - `/v1/groups`
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/groups` | Every group with how many active contacts it has. `?archived=true` lists archived ones too |
+| `POST /v1/groups` | `{ name, description? }`. `409 group_exists` when the name is taken |
+| `GET`, `PATCH`, `DELETE /v1/groups/{id}` | Deleting a group keeps its contacts |
+| `POST /v1/groups/{id}/archive`, `/unarchive` | |
+| `POST /v1/groups/{id}/contacts` | `{ contacts: [ids], phones: [numbers] }` adds them. A number that is not a contact yet is saved as one. Answers `{ added, invalid }` |
+| `DELETE /v1/groups/{id}/contacts` | `{ contacts: [ids] }` takes them out of the group |
+
+A workspace has at most 500 groups.
+
+## Import - `POST /v1/contacts/import`
+
+Send the rows of a CSV file as objects, one per row, keyed by the column
+headings. The dashboard reads the file in the browser and sends the same
+thing.
+
+```json
+{
+  "rows": [
+    { "phone": "0788123456", "name": "Aline Uwase", "city": "Kigali" },
+    { "phone": "0722 765 432", "name": "Eric Mugisha", "shoe size": "42" }
+  ],
+  "groupName": "December customers",
+  "existing": "skip",
+  "consentSource": "Shop sign-up sheet",
+  "createFields": true,
+  "dryRun": true
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `rows` | Up to 50,000. The number is read from a `phone`, `phonenumber`, `phone_number`, `msisdn`, `number`, `mobile`, `telephone`, `tel` or `to` column; the name from `name`, `full_name` or `contact_name` |
+| `groups`, `groupName` | Group ids to add everyone to, and the name of a group to create (or reuse) for them |
+| `existing` | `skip` (the default) reports numbers that are already contacts as duplicates; `merge` updates them |
+| `consentSource` | Where these people agreed to be messaged. Kept with each contact |
+| `createFields` | Make a `text` field for every column that matches none. Without it those columns are left out and listed in `unknownColumns` |
+| `dryRun` | Check every row and answer the report without saving anything |
+
+The answer is a report, so you can show people what went wrong before they
+send anything:
+
+```json
+{
+  "total": 2, "valid": 2, "created": 2, "updated": 0,
+  "duplicate": 0, "invalid": 0, "unsupported": 0,
+  "dryRun": true, "unknownColumns": [], "createdFields": ["shoe_size"],
+  "groupId": null,
+  "rows": []
+}
+```
+
+`rows` lists every row that was not imported (and imported rows with a value
+left out), at most 1,000, as `{ row, input, status, reason, message }`. `row`
+counts data rows from 1: the first row after the headings is `1`. `status` is
+`invalid` (not a
+phone number), `duplicate` (already in the file, or already a contact), or
+`unsupported` (a landline or another country).
+
+## Merge tags
+
+A bulk send or campaign fills these for each person:
+
+| Tag | Value |
+| --- | --- |
+| `{{contact.name}}` | The contact's name |
+| `{{contact.first_name}}` | The first word of the name |
+| `{{contact.phone}}` | The number, `+250788123456` |
+| `{{contact.<key>}}` | The value of your field `<key>` |
+
+A tag with no value for that person is left empty. Pindo's `@contact.name`
+works too (see [Moving from Pindo](/sms/migrate-pindo)).
+
+## SDK
+
+```ts
+import { BwezeMessaging } from '@bweze/sms';
+
+const sms = new BwezeMessaging({ apiKey: process.env.BWEZE_API_KEY! });
+
+const report = await sms.contacts.import({ rows, groupName: 'Customers', createFields: true });
+const { contacts } = await sms.contacts.list({ group: report.groupId! });
+const csv = await sms.contacts.export();
+```
+
+`sms.groups` (`list`, `create`, `add`, `remove`, ...) and `sms.fields` follow
+the same calls.

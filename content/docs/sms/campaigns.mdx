@@ -1,0 +1,69 @@
+---
+title: Campaigns
+description: Named bulk sends to your contacts - save a draft, check the cost, launch now or on a schedule, pause, cancel and download the report.
+icon: Megaphone
+---
+
+A campaign is a [bulk send](/sms/bulk) with a name that you can save as a
+draft, change, check and launch later. Once launched, it is a bulk send like
+any other: the same sending, billing, quiet hours and report.
+
+The dashboard has them under **SMS › Campaigns**, with every other bulk send
+(from the API, the Pindo-style endpoints and the Send page) under them, and
+their progress.
+
+## Make one - `POST /v1/campaigns`
+
+Needs a secret token (`bw_sk_...`) with `message:send`.
+
+```json
+{
+  "name": "December offer",
+  "body": "Muraho {{contact.first_name}}, 20% off at all our shops until Sunday.",
+  "from": "KIGALILABS",
+  "marketing": true,
+  "audience": { "groups": ["grp_..."], "numbers": ["0788123456"] },
+  "scheduledAt": "2026-12-12T08:00:00+02:00"
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `name` | 1 to 120 characters |
+| `body` | Up to 1,600 characters, with [merge tags](/sms/contacts#merge-tags) |
+| `audience` | `{ numbers, contacts, groups, rows }`, as in a [bulk send](/sms/bulk#send---post-v1messagesbulk). Groups are read when the campaign launches, so people added to a group after you saved the draft get it too |
+| `from`, `channel`, `marketing`, `scheduledAt` | As in a bulk send |
+| `launch` | `true` launches it at once (answers `202`). Left out, it is saved as a `draft` (`201`) |
+| `allowPartial` | With `launch`: start even when the wallet does not cover it all |
+
+## Follow and change it
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/campaigns` | Every campaign, newest first, with its bulk send and that send's progress. `?status=draft\|scheduled\|running\|paused\|completed\|canceled` |
+| `GET /v1/campaigns/{id}` | One, with `audienceDetail`: the numbers, contacts and groups it will send to |
+| `PATCH /v1/campaigns/{id}` | Any field of a draft. Once launched only `name` changes (`409 campaign_launched`) |
+| `POST /v1/campaigns/{id}/preview` | What it would cost now, as the [bulk preview](/sms/bulk#the-cost-first---post-v1messagesbulkpreview) |
+| `POST /v1/campaigns/preview` | The cost of a campaign you have not saved: `{ body, marketing, channel, audience }` |
+| `POST /v1/campaigns/{id}/launch` | `{ scheduledAt?, allowPartial? }`. `402 insufficient_balance` when the wallet does not cover it, with the `preview` |
+| `POST /v1/campaigns/{id}/pause`, `/resume`, `/cancel` | As for a bulk send |
+| `GET /v1/campaigns/{id}/recipients`, `/report` | Each recipient, and every recipient as CSV |
+| `DELETE /v1/campaigns/{id}` | Drafts, and campaigns that completed or were canceled. A running one must be canceled first (`409 campaign_running`). Its messages stay in the history |
+
+A campaign's `status` is `draft` until it is launched, then its bulk send's:
+`scheduled`, `running`, `paused`, `completed` or `canceled`.
+
+## SDK
+
+```ts
+const draft = await sms.campaigns.create({
+  name: 'December offer',
+  body: 'Muraho {{contact.first_name}}, 20% off until Sunday.',
+  audience: { groups: [groupId] },
+  marketing: true,
+});
+const cost = await sms.campaigns.preview(draft.id);
+await sms.campaigns.launch(draft.id);
+```
+
+From the CLI: `bweze sms campaigns create`, `bweze sms campaigns launch <id>`.

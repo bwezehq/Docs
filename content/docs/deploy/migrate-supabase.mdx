@@ -1,0 +1,137 @@
+---
+title: Migrate from Supabase
+description: Bring a Supabase project's tables, data, users (with their passwords) and storage into a BWEZE backend with bweze import supabase.
+icon: ArrowRightLeft
+---
+
+`bweze import supabase` copies a Supabase project into the
+[backend](/deploy/backends) linked to the current folder: the `public` schema with
+its data, the auth users, and the storage buckets with their files. It reads
+everything from Supabase first, then writes; with `--dry-run` it stops after
+reading and shows what it would import.
+
+<Steps>
+<Step>
+
+### Create and link a backend
+
+Import into a new, empty backend, so nothing there collides with what comes
+over:
+
+```npm
+npx bweze login
+npx bweze link --project-id <id>
+```
+
+</Step>
+<Step>
+
+### Gather the Supabase details
+
+From the Supabase dashboard:
+
+| Variable | Where it is | Used for |
+| --- | --- | --- |
+| `SUPABASE_DB_URL` | **Connect**: the session pooler or direct connection string | The database, and users with their password hashes |
+| `SUPABASE_URL` | **Project Settings > API**: `https://<ref>.supabase.co` | Storage, or users without a database connection |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Project Settings > API keys**: the service role key | The same |
+
+Each can also be a flag (`--db-url`, `--url`, `--service-role-key`), but the
+environment keeps them out of your shell history. A password with special
+characters must be URL-encoded in the connection string.
+
+The database part runs `pg_dump` and `psql`, so install the Postgres client
+tools first (`brew install libpq`, or `postgresql-client`). Without them, hand
+it a plain SQL dump of the `public` schema with `--dump <file>`.
+
+</Step>
+<Step>
+
+### Try it
+
+```bash
+export SUPABASE_DB_URL='postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres'
+export SUPABASE_URL='https://<ref>.supabase.co'
+export SUPABASE_SERVICE_ROLE_KEY='<service role key>'
+
+npx bweze import supabase --dry-run
+```
+
+```text
+Database: 12 tables, 2 views, 5 functions, 3 triggers, 18 indexes, 21 policies, 48,210 rows
+  left out: Supabase extensions (6), privileges (40), ownership (14)
+Auth: 1,204 users (1,180 keep their password, 24 must reset it), 310 sign-in links
+Storage: 2 buckets, 3,410 objects, 812.4 MB
+  avatars (public): 1,190 objects, 96.0 MB
+  documents (private): 2,220 objects, 716.4 MB
+Note: pg_cron jobs are not carried over; recreate them with `bweze schedules`.
+Dry run: nothing was written to BWEZE.
+```
+
+</Step>
+<Step>
+
+### Import
+
+```npm
+npx bweze import supabase
+```
+
+Users go in first, since tables often reference `auth.users`, then the
+database, then storage. Large databases go over in parts, each in its own
+transaction. The command exits with code `1` if any file failed to copy, and
+lists the failures.
+
+</Step>
+</Steps>
+
+Leave a part out with `--skip-database`, `--skip-auth` or `--skip-storage`.
+Running `--skip-database --skip-storage` again adds only users that are not
+there yet.
+
+## What comes over
+
+**Database.** The `public` schema: tables, data, views, functions, triggers,
+indexes, sequences and row-level security policies. On the way the SQL is
+rewritten for BWEZE:
+
+- Policies written for Supabase's admin roles (`service_role`, `postgres`,
+  `supabase_admin` and the like) apply to `project_admin` instead;
+  `anon` and `authenticated` stay as they are.
+- `extensions.uuid_generate_v4()` becomes `gen_random_uuid()`.
+- Left out: ownership, privileges (grant what your app needs again), roles,
+  publications, event triggers, session settings, transaction control, psql
+  commands, Supabase's own extensions and schemas, and database webhooks (triggers calling `supabase_functions.http_request`;
+  rebuild those with an [edge function](/deploy/functions)).
+
+**Users.** Into the backend's auth, with the same ids, so rows that point at
+them still match. With `SUPABASE_DB_URL` their bcrypt password hashes come
+along and they sign in with the same password; users read through the
+Supabase API instead, or with a hash that is not bcrypt, are flagged to reset
+it. OAuth sign-in links come over for Google, GitHub, Discord, LinkedIn,
+Facebook, Apple, X, Spotify and Microsoft (Azure); other providers are listed
+and left out, as are anonymous and deleted users and users without
+an email. If [Bweze Auth](/deploy/bweze-auth) is on, the users are copied into it
+too.
+
+**Storage.** Every bucket, public or private, and every object, with its
+content type. Bucket names with characters BWEZE does not allow (anything but
+letters, digits, `-` and `_`) get a `-` in their place; the report says which.
+
+## After the import
+
+The report ends with a note for each thing it could not carry over. The usual
+ones:
+
+| Supabase | On BWEZE |
+| --- | --- |
+| Vault secrets | `bweze secrets add <key> <value>` |
+| `pg_cron` jobs | `bweze schedules create` ([scheduled URLs](/cli#scheduled-urls-and-the-firewall)) |
+| `pg_net` (`net.http_*`) in SQL | An [edge function](/deploy/functions) or a schedule |
+| `pgsodium`, `pgjwt` | Not available; do that work in an edge function |
+| Realtime functions (`realtime.send`, `broadcast_changes`) | The backend's [realtime channels](/deploy/backends) |
+| Full Supabase storage URLs stored in rows | Still point at Supabase: update them |
+
+Then point your app at the backend: swap `@supabase/supabase-js` for
+[`@bweze/platform`](/deploy/frameworks/nextjs), whose database client takes the same
+PostgREST-style filters (`.from('posts').select('*').eq('id', id)`).

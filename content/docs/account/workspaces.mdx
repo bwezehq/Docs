@@ -1,0 +1,113 @@
+---
+title: Workspaces and roles
+description: A workspace is your team's account on BWEZE - its members, their roles, its tokens and its wallets.
+icon: Users
+---
+
+Everything on BWEZE belongs to a workspace: projects, backends, domains, DNS
+zones, API tokens and the wallets. One workspace never sees another's code,
+data or bills. You can belong to several and switch between them in the BWEZE
+dashboard.
+
+## Roles
+
+Every member has one role.
+
+| | Owner | Admin | Developer | Member |
+| --- | --- | --- | --- | --- |
+| See projects, backends, domains, DNS, SMS | Yes | Yes | Yes | Yes |
+| Deploy, change services and settings | Yes | Yes | Yes | No |
+| Delete projects, services and backends | Yes | Yes | No | No |
+| Create backends and read their keys | Yes | Yes | Yes | No |
+| Change DNS and connect or buy domains | Yes | Yes | No | No |
+| Send SMS | Yes | Yes | Yes | No |
+| Run Terminal commands and jobs | Yes | Yes | Yes | No |
+| Create API tokens | Yes | Yes | Yes | No |
+| Revoke API tokens | Yes | Yes | No | No |
+| Invite, remove and change members | Yes | Yes | No | No |
+| See billing | Yes | Yes | No | Yes |
+| Top up a wallet | Yes | No | No | No |
+| Delete the workspace | Yes | No | No | No |
+
+- Admins can give any role except owner.
+- The last owner cannot be removed or made something else.
+- A token never does more than its owner's role allows at the moment it is
+  used. See [API tokens](/account/api-tokens).
+
+## Invite someone
+
+Under **Manage workspace › Members**, invite by email and pick their role.
+BWEZE does not send the invitation email: copy the link from **Pending
+invitations** and send it yourself. An invitation expires after 48 hours.
+
+## Your account
+
+BWEZE has no passwords. You sign in with a link sent to your email, with
+Google or GitHub, or with a passkey. The first link you open creates your
+account. Everything below is under **Account › Sign-in**.
+
+- **Email**: changing it sends a confirmation to your current address, then a
+  link to the new one. The address changes when the new link is opened.
+- **Google and GitHub**: connect them to sign in with them. Their email must
+  be your BWEZE email.
+- **Passkeys**: sign in with your fingerprint, face or device PIN. Add one per
+  device; rename or remove them here.
+- **Two-factor sign-in**: an authenticator app (1Password, Google
+  Authenticator, Authy…) and ten backup codes, shown once. With it on, every
+  email link, Google or GitHub sign-in also asks for a code. A passkey asks for
+  none: it already is two factors.
+- **Signed-in devices**: where your account is signed in now. Sign out any of
+  them, or all but this one.
+
+Adding or removing a passkey, a login or two-factor, changing your email or
+deleting your account needs a sign-in in the last 15 minutes: confirm it's you
+with a passkey or a new email link when asked. Each change to how you sign in
+is emailed to you.
+
+## Delete a workspace
+
+An owner deletes a workspace under **Manage workspace › Settings › Danger
+zone**, by typing its name.
+
+- **Everything stops at once.** Apps scale to zero, backends, functions and
+  datastores stop, scheduled jobs stop running, and its sites and custom
+  domains go offline. Its members lose access, pending invitations are
+  cancelled and its API tokens stop working. Nothing more is billed.
+- **It can be restored for 7 days.** Anyone who was an owner when it was
+  deleted can restore it from **Account › Deleted workspaces**. Members come
+  back with their roles and everything starts again.
+- **Then it is deleted for good**: projects, deployments, functions,
+  datastores, DNS zones, SMS history and settings. Each backend gets one last
+  backup before it is removed. Billing history is kept.
+
+A workspace cannot be deleted while:
+
+| | What to do |
+| --- | --- |
+| A wallet owes money | Top up the amount owed on the Billing page |
+| It holds a registered domain | Write to support to move the domain to another workspace or registrar |
+| A top-up started in the last hour is still being paid | Wait for it to finish or fail |
+| It is your only workspace | Create or join another, or delete your account |
+
+Money left in a wallet is never written off: restore the workspace to use it,
+or write to support to ask for a refund. This month's plan credit and unused
+SMS bundle messages end with the workspace. A paid plan is not renewed while
+the workspace is deleted.
+
+## Delete your account
+
+Under **Account › Danger zone**, type your email. It needs a sign-in in the
+last 15 minutes: if yours is older, confirm it's you first.
+
+- Workspaces with other owners: you leave them.
+- Workspaces where you are the only member: they are deleted with your
+  account, as above (and the same refusals apply).
+- A workspace where you are the only owner and others are members holds the
+  delete back: make another member an owner on its Members page, or delete
+  the workspace.
+
+Your account, sign-in methods, two-factor setup and personal API tokens are
+deleted at once and you are signed out everywhere. This cannot be undone. A
+phone number that unlocked a free allowance stays claimed.
+
+Member, workspace and deletion events are kept in the workspace's audit log.

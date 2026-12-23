@@ -1,0 +1,102 @@
+---
+title: Queues
+description: Message queues in your backend's own Postgres (pgmq), with dead-letter queues and triggers that deliver messages to a function, with retries.
+icon: ListOrdered
+---
+
+A queue keeps messages until something processes them. Queues live in your
+[backend](/deploy/backends)'s own Postgres, through [pgmq](https://github.com/pgmq/pgmq),
+the same approach as Supabase Queues: sending, reading and deleting are SQL,
+inside your transactions if you want, and a message is never lost when a
+worker crashes.
+
+Each queue `<name>` comes with a dead-letter queue, `<name>_dlq`, for messages
+that failed too many times.
+
+## Create a queue
+
+In your backend's dashboard, open **Edge functions → Queues** and choose
+**Create queue**, or call the API with an admin token:
+
+```bash
+curl -X POST https://<backend>/api/queues \
+  -H "authorization: Bearer $ADMIN_TOKEN" -H "content-type: application/json" \
+  -d '{ "name": "emails" }'
+```
+
+Names are lowercase letters, digits and underscores (up to 40), and may not
+end in `_dlq`.
+
+## Send messages
+
+From SQL, anywhere in your database (a function, a trigger, a transaction):
+
+```sql
+SELECT pgmq.send('emails', '{"to": "ada@example.com", "template": "welcome"}');
+-- visible only after 60 seconds:
+SELECT pgmq.send('emails', '{"to": "bob@example.com"}', 60);
+```
+
+From the API: `POST /api/queues/emails/messages` with
+`{ "message": {...}, "delaySeconds": 0 }`.
+
+## Process them
+
+**With a trigger.** A trigger delivers a queue's messages to a function. Every
+few seconds it POSTs each waiting message as JSON:
+
+```json
+{ "queue": "emails", "msg_id": 42, "attempt": 1, "enqueued_at": "...", "message": { "to": "ada@example.com" } }
+```
+
+A `2xx` answer deletes the message. Anything else, or no answer within the
+visibility timeout, leaves it in the queue: it is delivered again once the
+timeout passes. After the last attempt (5 by default) it moves to the
+dead-letter queue instead. Set the function URL, an `Authorization` header
+(which may name a secret, `Bearer ${{secrets.ANON_KEY}}`), the attempts and
+the visibility timeout on the queue's **Trigger** tab, or with
+`PUT /api/queues/emails/trigger`.
+
+Delivery is at least once: a function can see a message twice (for example if
+it timed out after doing its work), so make it safe to repeat.
+
+**With a worker.** A [worker service](/deploy/services) can read the queue
+itself over the backend's database connection:
+
+```sql
+-- take up to 10 messages, invisible to other readers for 30 seconds
+SELECT * FROM pgmq.read('emails', 30, 10);
+-- done with one:
+SELECT pgmq.delete('emails', 42);
+-- or keep it, out of the way:
+SELECT pgmq.archive('emails', 42);
+```
+
+## Dead letters
+
+The queue's **Dead letters** tab lists what failed, with how many attempts it
+had. **Replay** sends a dead letter back to its queue as a new message;
+**Delete** drops it. Purge empties the queue or its dead letters.
+
+## API
+
+All under `https://<backend>/api/queues`, with an admin token:
+
+| | |
+|---|---|
+| `GET /` | queues with their length, oldest message age, total sent, dead letters and trigger |
+| `POST /` | `{ name }` |
+| `DELETE /:name` | the queue, its dead letters and its trigger |
+| `POST /:name/purge` | `?deadLetters=true` for the dead-letter queue |
+| `GET /:name/messages` | `?deadLetters=true&limit=50`; looking does not change visibility |
+| `POST /:name/messages` | `{ message, delaySeconds? }` |
+| `DELETE /:name/messages/:id` | `?deadLetters=true` |
+| `POST /:name/dead-letters/:id/replay` | |
+| `PUT /:name/trigger` | `{ functionUrl, headers?, batchSize?, visibilityTimeoutSeconds?, maxAttempts?, intervalSeconds?, enabled? }` |
+| `DELETE /:name/trigger` | |
+| `POST /:name/trigger/run` | one delivery batch now |
+
+## Billing
+
+Queues are part of your backend's database: their messages count toward its
+storage, and delivering them toward its compute. There is no separate charge.

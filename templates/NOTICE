@@ -1,0 +1,10 @@
+BWEZE starter templates
+Copyright 2026 BWEZE
+
+These templates are adapted from the InsForge templates
+(https://github.com/InsForge/insforge-templates), Copyright InsForge,
+licensed under the Apache License, Version 2.0.
+
+Modifications by BWEZE include: rebranding, the @bweze/platform SDK and its
+environment variables, BWEZE CLI commands, an updated payments trigger,
+removal of third-party analytics and deploy buttons, and documentation.

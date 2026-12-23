@@ -1,0 +1,23 @@
+name: Something on a page is wrong or unclear
+description: A mistake, an example that does not run, a step that is hard to follow.
+labels: ["fix"]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      placeholder: https://docs.bweze.com/...
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or unclear?
+      description: What you did, what the page said would happen, and what happened. Leave out tokens, phone numbers and customers' data.
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: What should it say?
+      description: Only if you know.

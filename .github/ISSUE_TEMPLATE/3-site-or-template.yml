@@ -1,0 +1,11 @@
+name: The site or a starter template is broken
+description: Search, layout, dark mode, a download, or a template that does not run.
+labels: ["site"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: For a page, its address and your browser. For a template, its name and the command you ran.
+    validations:
+      required: true

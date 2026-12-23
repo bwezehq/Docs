@@ -1,0 +1,250 @@
+---
+title: Verify
+description: One-time codes in two calls - BWEZE makes the code, sends it, expires it and limits resends and guesses. Rwandan numbers by default.
+icon: BadgeCheck
+---
+
+Verify sends a one-time code to a phone number and tells you whether the code
+the person typed is right. BWEZE makes the code, writes the message in
+English, Kinyarwanda or French, keeps only a keyed hash of the code, expires
+it, and limits resends and wrong guesses. You store nothing.
+
+Every call needs a secret token (`bw_sk_...`, server-side only):
+`message:send` to send, check and cancel, `message:read` to read one. The
+**Send SMS** token template has both.
+
+## Send a code - `POST /v1/verify`
+
+```bash
+curl https://api.bweze.com/v1/verify \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"to":"0788123456","appName":"MyApp","locale":"rw"}'
+```
+
+| Field | What it is |
+| --- | --- |
+| `to` | The phone number, in any form [Messaging accepts](/sms/messaging#numbers) |
+| `appId` | A [Verify app](#verify-apps). Optional |
+| `appName` | The name the message gives your app, up to 30 characters. Ignored when `appId` is set |
+| `locale` | `en` (default), `rw` or `fr` |
+| `channel` | `auto` (default), `sms`, `whatsapp`, `rcs`, or a list. See [Channels](#channels) |
+| `codeLength` | 4 to 10 digits, default 6 |
+
+Answers `201`:
+
+```json
+{
+  "id": "...",
+  "status": "pending",
+  "to": "+250788123456",
+  "channel": "sms",
+  "appId": null,
+  "sends": 1,
+  "expiresAt": "2026-11-27T09:20:00.000Z",
+  "createdAt": "2026-11-27T09:10:00.000Z",
+  "messageId": "..."
+}
+```
+
+Keep the `id` for the check. `messageId` is the message that carried the code:
+[`GET /v1/messages/{id}`](/sms/messaging#get-a-message---get-v1messagesid)
+shows its delivery, with the code masked. A code lives 10 minutes unless a
+Verify app says otherwise.
+
+If the first code could not be sent (`402 insufficient_balance`,
+`503 messaging_unavailable`), the call fails, the new verification is
+cancelled and nothing is charged. It does not count toward the
+[hourly limit](#limits), so the person can try again once the problem is
+fixed.
+
+## Check a code - `POST /v1/verify/check`
+
+```bash
+curl https://api.bweze.com/v1/verify/check \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"id":"VERIFICATION_ID","code":"482915"}'
+```
+
+Send `code` with the verification's `id`, or with `to` (and the `appId` it was
+started with) to check the newest verification for that number. Spaces and
+dashes in the code are ignored.
+
+```json
+{ "id": "...", "status": "approved", "to": "+250788123456", "channel": "sms", "appId": null, "sends": 1, "expiresAt": "...", "createdAt": "...", "approvedAt": "...", "valid": true }
+```
+
+Branch on `valid`. A wrong code answers `valid: false` with `attemptsLeft`;
+the fifth wrong code fails the verification. A code works once: checking a
+verification that is no longer `pending` (approved, failed, expired or
+canceled) answers `valid: false` with its `status`.
+
+| Status | Meaning |
+| --- | --- |
+| `pending` | A code is out and can still be checked |
+| `approved` | The right code was checked |
+| `failed` | Five wrong codes |
+| `expired` | The code's time ran out |
+| `canceled` | You cancelled it, or no code could be sent |
+
+## Read and cancel
+
+- `GET /v1/verify/{id}` (`message:read`) returns the verification, as above
+  without `valid`.
+- `POST /v1/verify/{id}/cancel` (`message:send`) cancels a pending
+  verification: its codes stop working. Cancelling one that is no longer
+  pending returns it unchanged.
+
+Both answer `404 verification_not_found` for an `id` your workspace does not
+have.
+
+## Resends
+
+To send another code, call `POST /v1/verify` again for the same number (and
+the same `appId`) while the verification is pending. It is the same
+verification: the same `id` and expiry, the code length and language of the
+first call, and every code sent for it works. A resend does not give the
+person more time.
+
+A retried request within 30 seconds gets `429 verify_too_soon` instead of a
+second code, so retrying a send that timed out never sends two. A resend that
+could not be sent (such as `402 insufficient_balance`) counts as no code: it
+uses up none of the five, the code it made never checks, and the 30 seconds
+run from the last code that did go out.
+
+## Limits
+
+| Limit | Value | When it is reached |
+| --- | --- | --- |
+| Time between codes | 30 seconds | `429 verify_too_soon` |
+| Codes per verification | 5 sent | `429 verify_max_sends` until it expires |
+| Wrong codes | 5 | The verification is `failed` |
+| New verifications per number | 5 an hour that sent a code, per workspace | `429 verify_rate_limited` |
+| Code lifetime | 10 minutes, or the app's | The verification is `expired` |
+
+Each `429` carries `retryAfter`, in seconds, next to `code` in the error.
+
+## Channels
+
+<Callout type="warn" title="Codes go by SMS today">
+  Verify sends codes from BWEZE's own WhatsApp number and RCS agent, not from a
+  number you connected. Neither is set up yet, so every code goes by SMS.
+</Callout>
+
+With `auto`, Verify tries WhatsApp first when BWEZE's WhatsApp number is
+available, and otherwise uses SMS. When a code goes out on WhatsApp and is not
+delivered within 30 seconds, Verify sends a new code by SMS; both codes work.
+Asking for `whatsapp` or `rcs` alone today fails with
+`409 channel_not_connected`.
+
+## The message
+
+| `locale` | The message |
+| --- | --- |
+| `en` | 482915 is your MyApp verification code. Don't share it with anyone. |
+| `rw` | 482915 ni kode yawe yo kwemeza kuri MyApp. Ntuyihe undi muntu. |
+| `fr` | 482915 est votre code de vérification MyApp. Ne le partagez avec personne. |
+
+Without `appName` or an app, the name is left out ("482915 is your
+verification code. ..."). Messages show the code masked (`******`)
+everywhere: in the BWEZE dashboard and in the API.
+
+## Verify apps
+
+A Verify app holds settings you would otherwise send on every call. Create one
+under **SMS › Verify** in the BWEZE dashboard (owners, admins and developers;
+up to 50 per workspace) and pass its `id` as `appId`. `locale`, `channel` and
+`codeLength` in a request override the app's.
+
+| Setting | Default | What it takes |
+| --- | --- | --- |
+| Name | - | 1 to 30 characters: the name in the message |
+| Code length | 6 | 4 to 10 digits |
+| Lifetime | 10 minutes | 60 to 3,600 seconds |
+| Channels | `auto` | `auto`, or channels in order |
+| Language | `en` | `en`, `rw` or `fr` |
+| Sender ID | The default sender | Up to 11 letters, digits and spaces, for SMS |
+| Countries | Rwanda (`250`) | Up to 50 country calling codes, each in full: `250`, `256` |
+| Android app hash | None | The 11-character SMS Retriever hash |
+| WebOTP domain | None | Your site's domain, such as `myapp.rw` |
+
+Verifications are kept per app: a pending code for one app does not count as
+a resend for another.
+
+## Autofill
+
+Phones and browsers can fill the code in for the person, if the message is
+written for them. Turn it on in the Verify app.
+
+- **Android apps.** Set the app's **Android app hash**: the 11-character hash
+  Google's SMS Retriever API derives from your app's package name and signing
+  key. BWEZE adds it after a blank line at the end of the message. Start the
+  SMS Retriever in your app before you call `POST /v1/verify`, and it reads
+  the code without asking for SMS permission.
+- **Websites.** Set the **WebOTP domain** to the domain of the page that asks
+  for the code. BWEZE ends the message with `@myapp.rw #482915`. Mark the
+  field with `autocomplete="one-time-code"`, and where the browser supports
+  the WebOTP API (Chrome on Android), read the code directly:
+
+```js
+const ac = new AbortController();
+const otp = await navigator.credentials.get({ otp: { transport: ["sms"] }, signal: ac.signal });
+input.value = otp.code;
+```
+
+The WebOTP line has to be the message's last line, so with both set the
+Android hash comes just before it, and one Verify app serves your Android app
+and your website:
+
+```text
+482915 is your MyApp verification code. Don't share it with anyone.
+
+FA+9qCX9VSu
+@myapp.rw #482915
+```
+
+## Why Rwandan numbers only
+
+By default, Verify sends codes to Rwandan numbers (`+250`) only. Any other
+number gets `403 country_not_allowed`.
+
+A public endpoint that texts a code to any number is what SMS pumping fraud
+looks for: bots request codes for expensive international numbers, and the
+sender pays for every message. Keeping codes in the countries your users are
+in closes that off. To send elsewhere, list the calling codes in a Verify
+app's **Countries** and pass its `appId`. Each is a whole country calling
+code: `256` allows Uganda, and `25` is refused, since no country has it. A
+number matches only its own country's code.
+
+## What it costs
+
+Each code is a message, billed on its channel like any other
+[message](/sms/messaging#segments-and-billing): an SMS code is usually one
+segment, 15 RWF. A resend, or a fallback to SMS, is another message. A check
+that matches costs 3 RWF more (`verify_success`), once per code; a wrong
+code, reads and cancels are free.
+
+## Webhook
+
+`verification.status` posts to your [webhooks](/sms/webhooks) when
+a verification is approved, fails, expires or is cancelled.
+
+## Errors
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `country_not_allowed` | 403 | The number is outside the countries allowed |
+| `verify_too_soon` | 429 | Less than 30 seconds since the last code |
+| `verify_max_sends` | 429 | This verification already sent 5 codes |
+| `verify_rate_limited` | 429 | 5 verifications for this number in the last hour |
+| `verify_in_progress` | 409 | Another request is sending a code to this number right now |
+| `invalid_code` | 400 | `code` is not 4 to 10 digits |
+| `invalid_code_length` | 400 | `codeLength` is not 4 to 10 |
+| `verification_not_found` | 404 | No verification with that `id`, or none for that number |
+| `verify_app_not_found` | 404 | No Verify app with that `appId` |
+| `verify_unavailable` | 503 | Verify is not switched on just now |
+
+A send can also fail like any message: `invalid_recipient`, `not_mobile`,
+`invalid_channel`, `insufficient_balance`, `messaging_unavailable`. Every code
+is on [Error codes](/api/errors#verify).

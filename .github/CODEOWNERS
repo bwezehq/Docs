@@ -1,0 +1,11 @@
+# Who reviews what. Each product's folder has its own line, so its team can take
+# it over when there is one.
+*                          @devbyshima
+
+/content/docs/deploy/      @devbyshima
+/content/docs/sms/         @devbyshima
+/content/docs/domains/     @devbyshima
+/content/docs/account/     @devbyshima
+/content/docs/api/         @devbyshima
+/content/docs/cli/         @devbyshima
+/templates/                @devbyshima

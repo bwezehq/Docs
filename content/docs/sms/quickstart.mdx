@@ -1,0 +1,190 @@
+---
+title: SMS quickstart
+description: Phone verification over BWEZE SMS in under 10 minutes - one dependency, no framework, no build step.
+icon: Rocket
+---
+
+You'll build a small Node service with two endpoints: one texts a six-digit
+code to a Rwandan mobile number, the other checks it. Codes are hashed at
+rest, single-use, expire in 5 minutes, burn after 5 wrong attempts, and
+resends wait 60 seconds.
+
+<Steps>
+<Step>
+
+### Get a token and some balance
+
+In the [BWEZE dashboard](dashboard:/), create a workspace, then
+under **Manage workspace › API tokens** create a token from the **Send SMS**
+template. Copy the `bw_sk_...` secret: it is shown once. The template grants
+`message:send` and `message:read` and nothing else. Keep the secret on your
+server: publishable `bw_pk_...` tokens cannot send. `GET /v1/me` shows what a
+token can do ([Check a token](/account/api-tokens#check-a-token)).
+
+Sends are prepaid at 15 RWF per SMS segment, so [top up](/account/billing#top-up)
+the SMS wallet under **Billing › SMS billing**. A send from an empty SMS
+wallet gets `402 insufficient_balance`.
+
+</Step>
+<Step>
+
+### Set up the project
+
+Node 20.6 or later (for `--env-file`):
+
+```bash
+mkdir otp && cd otp
+npm init -y && npm pkg set type=module
+npm install @bweze/sms
+printf 'BWEZE_API_KEY=bw_sk_...\nOTP_APP_NAME=MyApp\n' > .env
+```
+
+</Step>
+<Step>
+
+### Issue and check codes
+
+The codes live in memory: right for one process. Move them to Redis or
+Postgres before you run more than one instance.
+
+```js title="otp.mjs"
+import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+
+const TTL_MS = 5 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const MAX_ATTEMPTS = 5;
+const store = new Map(); // phone -> { hash, expiresAt, attempts, sentAt }
+const hash = (code) => createHash("sha256").update(code).digest();
+
+/** +2507XXXXXXXX or 07XXXXXXXX (MTN and Airtel) -> +2507XXXXXXXX, else null. */
+export function normalizePhone(input) {
+  const raw = String(input ?? "").replace(/[\s-]/g, "");
+  if (/^\+2507[2389]\d{7}$/.test(raw)) return raw;
+  if (/^07[2389]\d{7}$/.test(raw)) return `+25${raw}`;
+  return null;
+}
+
+/** Returns { code, sentAt } to send, or { retryAfterMs } while in cooldown. */
+export function issueCode(phone, now = Date.now()) {
+  const existing = store.get(phone);
+  if (existing && now - existing.sentAt < RESEND_COOLDOWN_MS) {
+    return { retryAfterMs: RESEND_COOLDOWN_MS - (now - existing.sentAt) };
+  }
+  const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  store.set(phone, { hash: hash(code), expiresAt: now + TTL_MS, attempts: 0, sentAt: now });
+  return { code, sentAt: now };
+}
+
+export const revokeCode = (phone) => store.delete(phone);
+
+/** Single-use, expiring, attempt-capped, constant-time compare. */
+export function verifyCode(phone, code, now = Date.now()) {
+  const entry = store.get(phone);
+  if (!entry) return { ok: false, reason: "no_pending_code" };
+  if (now > entry.expiresAt) return store.delete(phone), { ok: false, reason: "expired" };
+  if (entry.attempts >= MAX_ATTEMPTS) return store.delete(phone), { ok: false, reason: "too_many_attempts" };
+  entry.attempts++;
+  if (!timingSafeEqual(entry.hash, hash(String(code ?? "")))) return { ok: false, reason: "wrong_code" };
+  store.delete(phone);
+  return { ok: true };
+}
+```
+
+</Step>
+<Step>
+
+### Send it over BWEZE
+
+```js title="server.mjs"
+import { createServer } from "node:http";
+import { BwezeMessaging } from "@bweze/sms";
+import { issueCode, normalizePhone, revokeCode, verifyCode } from "./otp.mjs";
+
+const sms = new BwezeMessaging({ apiKey: process.env.BWEZE_API_KEY });
+const APP_NAME = process.env.OTP_APP_NAME ?? "MyApp";
+
+const json = (res, status, body) => {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+};
+const readBody = async (req) => {
+  let data = "";
+  for await (const chunk of req) data += chunk;
+  try { return JSON.parse(data || "{}"); } catch { return {}; }
+};
+
+createServer(async (req, res) => {
+  if (req.method !== "POST") return json(res, 405, { error: "POST only" });
+  const body = await readBody(req);
+  const phone = normalizePhone(body.phone);
+  if (!phone) return json(res, 400, { error: "phone must be a Rwandan mobile (+2507...)" });
+
+  if (req.url === "/otp/send") {
+    const issued = issueCode(phone);
+    if (issued.retryAfterMs) return json(res, 429, { error: "cooldown", retryAfterMs: issued.retryAfterMs });
+    try {
+      const result = await sms.send({
+        to: phone,
+        template: "Your {{app}} code is {{code}}. It expires in 5 minutes.",
+        data: { app: APP_NAME, code: issued.code },
+        // One key per code: a retried request never sends it twice.
+        idempotencyKey: `otp-${phone}-${issued.sentAt}`,
+      });
+      return json(res, 200, { ok: true, status: result.status, segments: result.segments });
+    } catch (err) {
+      // The SMS never went out: drop the code. err.code is the API's error code,
+      // e.g. insufficient_balance (top up) or recipient_opted_out (don't retry).
+      revokeCode(phone);
+      return json(res, 502, { error: "sms_failed", code: err.code, detail: String(err.message ?? err) });
+    }
+  }
+
+  if (req.url === "/otp/verify") {
+    const result = verifyCode(phone, body.code);
+    return json(res, result.ok ? 200 : 401, result);
+  }
+
+  return json(res, 404, { error: "use POST /otp/send or POST /otp/verify" });
+}).listen(8787, () => console.log("OTP service on :8787"));
+```
+
+The key is fixed when the code is issued, so a retry of the same code carries
+it and the next code gets a new one ([Choosing a key](/sms/messaging#choosing-a-key)).
+With `OTP_APP_NAME=MyApp` the message is 51 GSM-7 characters: one segment
+([How segments are counted](/sms/messaging#how-segments-are-counted)).
+
+</Step>
+<Step>
+
+### Try it
+
+```bash
+node --env-file=.env server.mjs
+```
+
+In another terminal, with your own number:
+
+```bash
+curl -X POST localhost:8787/otp/send -H content-type:application/json \
+  -d '{"phone":"0788123456"}'
+# SMS: "Your MyApp code is 481953. It expires in 5 minutes."
+
+curl -X POST localhost:8787/otp/verify -H content-type:application/json \
+  -d '{"phone":"0788123456","code":"481953"}'
+# {"ok":true}
+```
+
+The message and its delivery status show in the BWEZE dashboard.
+
+</Step>
+</Steps>
+
+## Next
+
+- [Deploy it from Git](/deploy/git) as a web service on `bweze.app`, with
+  `BWEZE_API_KEY` as an [environment variable](/deploy/environment).
+- Read [Messaging](/sms/messaging) for segments, opt-outs and failure modes.
+- Or skip the SDK: it is one call to
+  [`POST /v1/messages`](/api#sms).
+- Or let BWEZE make, send and check the codes for you with
+  [Verify](/sms/verify).

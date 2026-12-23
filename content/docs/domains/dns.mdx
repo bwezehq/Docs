@@ -1,0 +1,280 @@
+---
+title: DNS
+description: Host a zone on BWEZE's nameservers and manage its records from the dashboard or the API.
+icon: Waypoints
+---
+
+BWEZE runs authoritative DNS (PowerDNS) on `ns1.bweze.com` and
+`ns2.bweze.com`. Domains you [buy through BWEZE](/domains/register) are delegated
+to them and wired to your project automatically. You can also host any other
+zone there and manage its records yourself.
+
+<Callout type="warn" title="Nameservers not public yet">
+  `ns1.bweze.com` and `ns2.bweze.com` do not answer on the public internet
+  yet. You can create zones and records now; don't point a live domain's
+  nameservers at them until this notice is gone. To use a domain you own
+  today, [connect it](/domains/connect#connect-a-domain-you-own---post-v1projectsiddomains)
+  with records at your current DNS provider.
+</Callout>
+
+## Zones
+
+```bash
+# Add a zone
+curl -X POST https://api.bweze.com/v1/dns/zones \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "zone": "example.com" }'
+
+# List zones, read one
+curl https://api.bweze.com/v1/dns/zones -H "authorization: Bearer bw_sk_..."
+curl https://api.bweze.com/v1/dns/zones/example.com -H "authorization: Bearer bw_sk_..."
+```
+
+Reading a zone returns its `serial`, whether it is signed (`dnssec`), and its
+record sets (`rrsets`), without the SOA. Adding a zone that exists is
+`409 zone_exists`. Delete one with `DELETE /v1/dns/zones/{zone}`.
+
+A domain you bought through BWEZE gets its zone automatically. Any other zone
+needs proof that your workspace controls the domain: until then, adding it is
+refused with `409 zone_unverified`, and `verification` in the body gives the
+TXT record to add: its name in `txtName` (`_bweze-verify.example.com`) and its
+value in `txtValue`. Add that record at the domain's current DNS provider, then
+add the zone again.
+
+## Records
+
+Records are managed as **record sets**: every record with one name and one
+type. Setting a record set replaces all of its records at once.
+
+```bash
+curl -X POST https://api.bweze.com/v1/dns/zones/example.com/records \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "name": "@", "type": "MX", "ttl": 3600, "records": ["10 mx1.mailhost.com.", "20 mx2.mailhost.com."] }'
+```
+
+| Field | Value |
+| --- | --- |
+| `name` | The name in the zone; `@` is the zone's apex |
+| `type` | `A`, `AAAA`, `CNAME`, `TXT`, `MX`, `SRV`, `NS`, `CAA`, `HTTPS`, `SVCB`, `TLSA` or `PTR` |
+| `ttl` | Seconds, 60 to 86,400; default 300 |
+| `records` | The values, one string per record |
+
+Values are written as in a zone file, such as `0 issue "letsencrypt.org"` for
+`CAA`, `1 . alpn=h2,h3` for `HTTPS` and `3 1 1 <64 hex digits>` for `TLSA`.
+A bare `CAA` value gets its quotes, and `PTR`, `HTTPS` and `SVCB` host names
+get their trailing dot. A value that can't be read is refused with
+`400 invalid_record` or `400 invalid_dns_input`. `503 dns_unavailable` means
+BWEZE could not reach its nameservers; try again later.
+
+To add or drop one value, send the whole set as it should be: adding a third
+mail host to the set above means sending all three values.
+
+Delete a record set with `DELETE /v1/dns/zones/{zone}/records` and a body of
+`{ "name": "...", "type": "..." }`.
+
+The dashboard's DNS page does the same, and exports a zone as a BIND zone
+file. A zone's overview also shows, for a domain bought through BWEZE, its
+registration (status, expiry and auto-renew), and for workspace owners and
+admins the zone's recent changes from the audit log: records saved and
+deleted, renewals and privacy changes, with who made them.
+
+## Record types
+
+Each record has a name, a type, a TTL and a value, and resolvers ask for
+records by name and type. BWEZE DNS takes these twelve types:
+
+| Type | What it holds | Typical use |
+| --- | --- | --- |
+| `A` | An IPv4 address | Point a name at a server |
+| `AAAA` | An IPv6 address ([RFC 3596](https://www.rfc-editor.org/rfc/rfc3596)) | The same, over IPv6 |
+| `CNAME` | The name this one is an alias for | Make `www` an alias of another name |
+| `MX` | A preference and a mail server | Where the domain's email is delivered |
+| `TXT` | Text, read by whoever looks up that name | [SPF, DKIM and DMARC](#email-records-spf-dkim-and-dmarc), ownership checks |
+| `SRV` | Priority, weight, port and target host | Services found at `_service._proto` names |
+| `NS` | An authoritative nameserver | Hand a subdomain to other nameservers |
+| `CAA` | Flags, a tag and a value | Say which certificate authorities may issue for the name |
+| `HTTPS` | Priority, target and parameters | Advertise HTTP/3 and other endpoints |
+| `SVCB` | Priority, target and parameters | The same, for services other than HTTPS |
+| `TLSA` | Usage, selector, matching type and certificate data | Pin a TLS certificate (DANE) |
+| `PTR` | A host name | Reverse DNS: the name for an address |
+
+In zone-file form, where what follows the type is what goes in `records` (the
+`SRV` line is the example service from
+[RFC 2782](https://www.rfc-editor.org/rfc/rfc2782)):
+
+```
+@               A      203.0.113.10
+@               AAAA   2001:db8::10
+www             CNAME  app.example.net.
+@               MX     10 mx1.mailhost.com.
+@               TXT    "v=spf1 mx -all"
+_foobar._tcp    SRV    0 1 9 old-slow-box.example.com.
+lab             NS     ns1.otherhost.net.
+@               CAA    0 issue "letsencrypt.org"
+@               HTTPS  1 . alpn=h2,h3
+```
+
+- **MX**: with several mail servers, the lowest preference is tried first
+  ([RFC 1035](https://www.rfc-editor.org/rfc/rfc1035)).
+- **TXT**: the value goes in double quotes, as in a zone file; in the API's
+  JSON that is `"\"v=spf1 mx -all\""`. Its meaning depends on the name it sits
+  on: an SPF policy at the apex, a DMARC policy at `_dmarc`. One quoted string
+  holds at most 255 characters
+  ([RFC 1035](https://www.rfc-editor.org/rfc/rfc1035)); a longer value is
+  several quoted strings in one value.
+- **SRV**: clients try the lowest priority first, and weight shares the load
+  between targets of the same priority
+  ([RFC 2782](https://www.rfc-editor.org/rfc/rfc2782)).
+- **NS**: the named host is authoritative for the zone that starts at that
+  name ([RFC 1035](https://www.rfc-editor.org/rfc/rfc1035)), which is how a
+  subdomain is handed to other nameservers.
+- **CAA**: a certificate authority checks it before issuing. `issue` names a
+  CA allowed to issue for the name, `issuewild` covers wildcard certificates,
+  and `iodef` gives a `mailto:` or `https:` address for reports
+  ([RFC 8659](https://www.rfc-editor.org/rfc/rfc8659)).
+- **HTTPS and SVCB**: priority 0 makes the record an alias for another name
+  and takes no parameters; any other priority describes an endpoint, lowest
+  first, and there a target of `.` means the record's own name
+  ([RFC 9460](https://www.rfc-editor.org/rfc/rfc9460)).
+- **TLSA**: it sits at a `_port._protocol` name, such as `_443._tcp.www`, and
+  clients use it only from a zone signed with DNSSEC
+  ([RFC 6698](https://www.rfc-editor.org/rfc/rfc6698)). Reading a zone shows
+  whether it is signed (`dnssec`).
+- **PTR**: it maps an address back to a name, in a reverse zone under
+  `in-addr.arpa` or `ip6.arpa`. Whoever holds the address block, usually your
+  hosting provider, has to delegate that zone to you first.
+
+### CNAME rules
+
+A `CNAME` makes its name an alias for another name. Three rules follow from the
+standards:
+
+1. **Nothing else at that name.** If a CNAME is present at a name, no other
+   data should be ([RFC 1034](https://www.rfc-editor.org/rfc/rfc1034)); a
+   CNAME may not coexist with any other data, `MX` and `TXT` included
+   ([RFC 1912](https://www.rfc-editor.org/rfc/rfc1912)).
+2. **No CNAME at the apex.** The top of a zone holds its `NS` and SOA records
+   ([RFC 1034](https://www.rfc-editor.org/rfc/rfc1034)), so a CNAME there
+   breaks rule 1: the `NS` records are ignored, and every host in the domain
+   with them ([RFC 1912](https://www.rfc-editor.org/rfc/rfc1912)). At the
+   apex, use `A` and `AAAA` records.
+3. **MX, NS and SRV point at real hosts.** The name in an `NS` or `MX` record
+   must not be an alias ([RFC 2181](https://www.rfc-editor.org/rfc/rfc2181)),
+   and neither may an `SRV` target
+   ([RFC 2782](https://www.rfc-editor.org/rfc/rfc2782)). Point them at names
+   with address records.
+
+### TTL
+
+The TTL is how long, in seconds, a resolver may cache a record
+([RFC 1035](https://www.rfc-editor.org/rfc/rfc1035)). BWEZE DNS takes 60 to
+86,400 (one day) and uses 300 when you send none; a TTL outside that range is
+set to the nearest limit. A short TTL lets a change reach everyone sooner:
+before you move a record, lower its TTL and wait for the old TTL to pass.
+
+## Email records: SPF, DKIM and DMARC
+
+When your domain sends email, the receiving provider checks three TXT records
+to decide whether the message really came from you. Gmail asks every sender
+for SPF or DKIM, and bulk senders for all three
+([Google: Email sender guidelines](https://support.google.com/a/answer/81126)).
+Each term is in the [glossary](/glossary#email-and-dns).
+
+### SPF
+
+An SPF record at the domain lists the servers allowed to send its email
+([RFC 7208](https://www.rfc-editor.org/rfc/rfc7208)):
+
+```
+@  TXT  "v=spf1 mx include:_spf.example-mail.com -all"
+```
+
+- `mx` allows the domain's own mail servers.
+- `include:` adds a provider's servers; your email provider gives you this
+  value.
+- `-all` makes mail from anywhere else fail; `~all` marks it as suspicious
+  instead.
+
+A domain has **one** SPF record: with two, every check ends in an error
+(`permerror`). Checking a record may take at most 10 DNS lookups, and each
+`include:`, `a`, `mx`, `ptr`, `exists` and `redirect=` counts, so add a
+provider to the one record rather than a second record
+([RFC 7208](https://www.rfc-editor.org/rfc/rfc7208)).
+
+### DKIM
+
+With DKIM, your mail server signs each message, and receivers check the
+signature against a public key the domain publishes under a **selector** your
+provider chooses ([RFC 6376](https://www.rfc-editor.org/rfc/rfc6376)):
+
+```
+selector1._domainkey  TXT  "v=DKIM1; k=rsa; p=MIIBIjANBgkqh..."
+```
+
+Add the name, type and value exactly as your provider shows them. A value
+longer than 255 characters, as a 2048-bit key is, goes in as several quoted
+strings in one value,
+such as `"v=DKIM1; k=rsa; p=MIIBIjANBg..." "...rest of the key"`: receivers
+join them before use ([RFC 6376](https://www.rfc-editor.org/rfc/rfc6376)).
+
+### DMARC
+
+A DMARC record at `_dmarc` ties SPF and DKIM to the address people see in the
+From line, and says what receivers should do with mail that fails
+([RFC 7489](https://www.rfc-editor.org/rfc/rfc7489)):
+
+```
+_dmarc  TXT  "v=DMARC1; p=none; rua=mailto:dmarc-reports@example.com"
+```
+
+- `p=none` only watches: failing mail is delivered as before, and receivers
+  send reports to the `rua` address.
+- `p=quarantine` asks receivers to treat failing mail as spam; `p=reject` asks
+  them to refuse it.
+
+Starting at `p=none` lets you read the reports and find every service that
+sends as the domain before you move to `quarantine` and `reject`.
+
+### Add the email records
+
+In the dashboard, open the zone under **DNS zones**, choose **Manage records**,
+then **Add record**:
+
+1. Set **Type** to `TXT`.
+2. Set **Name**: `@` for SPF, `_dmarc` for DMARC, and the name your provider
+   gives for DKIM, such as `selector1._domainkey`.
+3. Paste the **Value**, in its double quotes, and **Save record**.
+
+TXT records at one name are one record set, and saving replaces all of its
+values; the form says so when the name already has one. If `@` already holds
+a TXT value, such as another service's verification string, edit that record
+and put the SPF value on a line of its own.
+
+With the API, send the record set with every value it should keep:
+
+```bash
+curl -X POST https://api.bweze.com/v1/dns/zones/example.com/records \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "name": "_dmarc", "type": "TXT", "ttl": 3600, "records": ["\"v=DMARC1; p=none; rua=mailto:dmarc-reports@example.com\""] }'
+```
+
+These records answer from BWEZE DNS only once the domain's nameservers point
+at BWEZE, which waits for the notice above to go. Until then, add the same
+names and values at the domain's current DNS provider.
+
+## Permissions
+
+Every workspace role can see DNS; only owners and admins can change it
+([Workspaces](/account/workspaces#roles)). An API token needs a permission for each
+action:
+
+| Action | Permission |
+| --- | --- |
+| List and read zones | `dns:read` |
+| Add a zone | `dns:create` (not for tokens limited to some zones) |
+| Set records | `dns:update` |
+| Delete records or a zone | `dns:delete` |
+
+The **DNS editor** token template grants all four. A token limited to some
+zones sees and changes only those, and a token never does more than its
+owner's role allows. See [API tokens](/account/api-tokens).

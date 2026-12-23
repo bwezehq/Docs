@@ -1,0 +1,153 @@
+---
+title: Pricing
+description: The plans (Free, Hobby, Pro, Enterprise), what each meter costs in RWF, the free monthly allowance, and how usage is measured and charged.
+icon: Receipt
+---
+
+BWEZE charges for what runs, at one public price list. Deploy, SMS and
+Domains are billed separately, each from its own prepaid
+[wallet](/account/billing#wallets) (or one merged wallet, if you choose). Free
+has no minimum; Hobby and Pro take a monthly minimum and give all of it back
+as usage credit for Deploy usage.
+
+## Plans
+
+| Plan | Monthly minimum | Projects | Backends | Custom domains | Members | Live previews |
+| --- | --- | --- | --- | --- | --- | --- |
+| Free | none | 1 | 1 | 0 | 1 | 0 |
+| Hobby | 10,000 RWF | 5 | 2 | 5 | 3 | 3 |
+| Pro | 30,000 RWF | 25 | 10 | 50 | 25 | 10 |
+| Enterprise | by contract | by contract | by contract | by contract | by contract | by contract |
+
+On Free, a web service **sleeps** after 15 minutes without a request and wakes
+on the next one; on a paid plan services stay always on unless you choose
+otherwise ([Sleep when idle](/deploy/services#sleep-when-idle)).
+
+The minimum is paid from the Deploy wallet on the 1st and comes back as
+**usage credit** for that month's Deploy usage (apps, backends, functions
+and datastores); usage beyond it is paid from the Deploy wallet at the
+prices below. SMS and Domains are never paid from credit. Limits count what a workspace has at once (`*.bweze.app` names are not
+custom domains, and are free on every plan). Plans are in the published list too (`plans`), with the same
+30 days' notice for a higher minimum or a lower limit. How credit, plan
+changes and renewals work: [Billing](/account/billing#plans-and-usage-credit).
+
+## Prices
+
+| Meter | Price (RWF) | Wallet |
+| --- | --- | --- |
+| App memory (`app_memory`) | 20 per GiB-hour | Deploy |
+| App CPU (`app_cpu`) | 30 per CPU-hour | Deploy |
+| Backend memory (`backend_memory`) | 20 per GiB-hour | Deploy |
+| Backend CPU (`backend_cpu`) | 30 per CPU-hour | Deploy |
+| Backend storage (`backend_storage`) | 150 per GiB-month | Deploy |
+| Function memory (`fn_memory`) | 20 per GiB-hour | Deploy |
+| Function requests (`fn_request`) | 500 per million requests | Deploy |
+| Datastore memory (`kv_memory`) | 20 per GiB-hour | Deploy |
+| Datastore storage (`kv_storage`) | 150 per GiB-month | Deploy |
+| SMS (`sms_segment`) | 15 per segment ([how segments count](/sms/messaging#segments-and-billing)) | SMS |
+| WhatsApp message, service, utility or authentication (`whatsapp_message`) | 10 per message delivered ([WhatsApp](/sms/messaging#what-whatsapp-costs)) | SMS |
+| WhatsApp marketing template (`whatsapp_marketing`) | 45 per message delivered | SMS |
+| RCS message (`rcs_message`) | 15 per message delivered ([not available yet](/sms/messaging#rcs)) | SMS |
+| Verify check (`verify_success`) | 3 per code checked successfully, on top of its message ([Verify](/sms/verify#what-it-costs)) | SMS |
+| Inbound number (`sms_inbound_number`) | 14,500 per month, a long code or a keyword on BWEZE's shared short code | SMS |
+| Dedicated short code (`sms_short_code`) | 80,000 per month, on MTN and Airtel | SMS |
+| USSD session (`ussd_session`) | 15 per session | SMS |
+| Voice call (`voice_minute`) | 40 per minute, in or out, billed by the second | SMS |
+| Speech to text (`ai_stt_second`) | 20 per minute of audio, billed by the second | SMS |
+| Text to speech (`ai_tts_char`) | 20 per 1,000 characters | SMS |
+| Entity extraction (`ai_ner_call`) | 1 per request | SMS |
+| Domains (`domain_*`) | per year, by suffix ([price list](/domains/register#prices)) | Domains |
+
+The published list is the authority, readable without a token:
+
+```bash
+curl https://api.bweze.com/v1/pricing
+```
+
+It returns the list in force (`current`) and any list already announced
+(`scheduled`). A price only goes up with 30 days' notice, and a new list never
+applies to usage before it. A list takes effect at 00:00 UTC on the day it
+names (`effectiveFrom`), and usage is charged at the list in force on the day
+it happened.
+
+## SMS bundles
+
+Buy SMS ahead from the SMS wallet, for less per segment. Each bundle is valid
+for 12 months; sends use bundle segments before the 15 RWF price, the bundle
+that expires first first ([Billing](/account/billing#sms-bundles)).
+
+| Bundle | Price (RWF) | Per segment |
+| --- | --- | --- |
+| 1,000 SMS | 13,500 | 13.5 (10% off) |
+| 10,000 SMS | 120,000 | 12 (20% off) |
+| 100,000 SMS | 1,050,000 | 10.5 (30% off) |
+
+Bundles pay for SMS segments only, not WhatsApp, RCS or the other SMS meters. They are in the
+published list too (`smsBundles`).
+
+## Free allowance
+
+Each workspace gets, free every UTC month, once it is unlocked:
+
+- **50 GiB-hours of app memory** and **5 CPU-hours of app CPU**;
+- **10 GiB-hours of function memory** and **1 million function requests**.
+
+To unlock it:
+
+1. A workspace owner verifies a Rwandan mobile number (`+250 72`, `73`, `78`
+   or `79`).
+2. On **Billing**, they click **Unlock for this workspace**.
+
+A number unlocks the allowance for one workspace, for good; deleting the
+workspace or changing the number does not free it for another. Without the
+allowance, a workspace can still top up and pay as it goes. The allowance
+covers apps and functions only, not backends, datastores, SMS or domains.
+
+## How usage is measured
+
+A **GiB-hour** is one GiB of memory for one hour: 512 MiB for two hours is
+also one GiB-hour. A **CPU-hour** is one CPU busy for one hour: a tenth of a
+CPU for ten hours is also one CPU-hour.
+
+- **Memory** is charged as configured, and only while the service is
+  running: a 512 MiB service costs the same busy or idle, and nothing while
+  it is stopped or asleep.
+- **A sleeping service** has nothing running, so it costs nothing until a
+  request wakes it. Its idle window before it sleeps (15 minutes on Free) is
+  charged like any running time
+  ([Sleep when idle](/deploy/services#sleep-when-idle)).
+- **CPU** is charged for the CPU time actually used.
+- **Storage** is charged as provisioned, whether the backend or datastore is
+  busy, idle or stopped.
+- **Stopped means free, apart from storage.** An app with nothing running
+  costs nothing; a stopped backend or datastore keeps its volumes, so it pays
+  for storage only. While hosting is stopped because the Deploy wallet ran
+  out, nothing is charged, storage included
+  ([Billing](/account/billing#when-the-deploy-wallet-runs-out)).
+- **Function requests** are counted at the edge. A sleeping function's
+  memory costs nothing until a request wakes it.
+- [Jobs](/deploy/jobs), cron runs and pre-deploy commands are charged like
+  their service while they run.
+
+Memory, CPU and function requests are reported about once a minute, and
+storage is sampled once an hour. Usage is charged to its wallet once each UTC
+day has ended. Until then it shows as unsettled usage and already counts against your
+available balance.
+
+## An example
+
+One web service at the default size (0.5 CPU, 512 MiB) running all month
+(about 730 hours) uses 365 GiB-hours of memory:
+
+| | |
+| --- | --- |
+| Memory: 365 GiB-hours - 50 free = 315 × 20 RWF | 6,300 RWF |
+| CPU: 20 CPU-hours used - 5 free = 15 × 30 RWF | 450 RWF |
+| **Month** | **6,750 RWF** |
+
+The CPU line depends on your traffic; a mostly idle service uses far less
+than its 0.5 CPU.
+
+On Free the same service sleeps when it has no visitors. If it gets visitors
+for about two hours a day, it runs about 2¼ hours a day with its 15-minute
+wind-down: about 34 GiB-hours of memory a month, inside the 50 free.

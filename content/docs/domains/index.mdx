@@ -1,0 +1,48 @@
+---
+title: BWEZE Domains
+description: Buy a domain in your name, connect one you already own, and manage its DNS, from the dashboard, the CLI or the API.
+icon: Globe
+---
+
+BWEZE Domains registers domains, `.rw` names among them, connects domains to
+the apps you deploy, and hosts their DNS.
+
+New here? The [quickstart](/domains/quickstart) goes from a search to a
+registered domain.
+
+## What do you want to do?
+
+| You have | Do this |
+| --- | --- |
+| No domain yet | [Buy one](/domains/register): it is registered in your name |
+| A domain at another registrar, and want to keep it there | [Connect it](/domains/connect) with two DNS records |
+| A domain at another registrar, and want it at BWEZE | [Transfer it in](/domains/transfer) |
+| An app that needs an address now | Claim a free [`*.bweze.app` name](/domains/connect): it works at once |
+| DNS records to manage | [DNS](/domains/dns) |
+
+## How it fits together
+
+- A **registration** is a domain you bought or transferred in. It belongs to
+  the workspace, runs for one to ten years, and can renew by itself.
+- The **domain owner** is the person or company the registry holds as the
+  owner: you, not BWEZE. The details are saved once per workspace.
+- A **custom domain** is a domain connected to a project, whoever sold it.
+- A **zone** holds a domain's DNS records on BWEZE's nameservers. A domain you
+  buy gets one automatically.
+
+[BWEZE as a registrar](/domains/registrar) explains how `.rw` names are
+registered.
+
+## Ways to use it
+
+- From code: [`@bweze/domains`](https://www.npmjs.com/package/@bweze/domains),
+  or [the REST API](/api#domains).
+- From a terminal: [`bweze domains`](/cli#domains).
+- By hand: the **Domains** pages of the BWEZE dashboard.
+
+## What it costs
+
+A domain is paid by the year, from the workspace's Domains wallet
+([Prices](/domains/register#prices)). Connecting a domain to a project
+adds nothing to the bill, but needs a [paid plan](/account/pricing#plans).
+Hosting a domain's DNS costs nothing.

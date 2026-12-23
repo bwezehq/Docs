@@ -1,0 +1,14 @@
+{
+  "title": "Get started",
+  "description": "What BWEZE is, and its agent tools",
+  "icon": "House",
+  "root": true,
+  "pages": [
+    "index",
+    "---Agents---",
+    "agents",
+    "mcp",
+    "---Reference---",
+    "glossary"
+  ]
+}

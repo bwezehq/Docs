@@ -1,0 +1,226 @@
+---
+title: Inbound numbers
+description: Lease a long code, a short code or a keyword on BWEZE's shared short code, and get the SMS people send to it.
+icon: PhoneIncoming
+---
+
+An inbound number is a number people can text first: a sign-up word on a
+poster, a support line, a vote. You lease it from BWEZE by the month, and every
+SMS sent to it comes to your workspace as a
+[`message.received`](/sms/webhooks#messagereceived) event and in
+[Replies](/sms/messaging#replies---get-v1messagesinbound).
+
+## Kinds
+
+| `kind` | What it is |
+| --- | --- |
+| `long_code` | An ordinary phone number (`+250 78...`), yours alone, on one network (`carrier`: `mtn` or `airtel`) |
+| `short_code` | A short number such as `4545`, yours alone, on both networks (`carrier`: `all`) |
+| `shared_short_code` | BWEZE's short code, shared by many workspaces: you lease a **keyword** on it, and a message whose first word is your keyword comes to you |
+
+### Keywords
+
+A keyword is one word of 2 to 20 letters or digits. Case does not matter:
+`sale`, `Sale` and `SALE` are the same keyword. `SALE 20% please` sent to the
+shared short code reaches the workspace that leased `SALE` on it.
+
+Words every sender relies on cannot be leased: `STOP`, `START`, `HELP`,
+`INFO`, `UNSUBSCRIBE`, `CANCEL`, `END`, `QUIT`, `TUMA`, `HAGARIKA`, `REKA` and
+`BWEZE` (`409 keyword_reserved`). A keyword another workspace holds on that
+code is `409 keyword_taken`.
+
+## Lease one
+
+In the BWEZE dashboard, open **SMS › Numbers** and choose **Lease a number**.
+Owners, admins and developers can lease. Or with the API, first see what is on
+offer and what a month costs:
+
+```bash
+curl "https://api.bweze.com/v1/messages/numbers/available?carrier=mtn" \
+  -H "authorization: Bearer bw_sk_..."
+```
+
+```json
+{
+  "numbers": [
+    { "id": "...", "number": "+250788123456", "kind": "long_code", "carrier": "mtn", "keywordRequired": false, "monthlyPriceMinor": 14500 },
+    { "id": "...", "number": "5050", "kind": "short_code", "carrier": "all", "keywordRequired": false, "monthlyPriceMinor": 80000 },
+    { "id": "...", "number": "8080", "kind": "shared_short_code", "carrier": "all", "keywordRequired": true, "monthlyPriceMinor": 14500 }
+  ],
+  "prices": { "long_code": 14500, "short_code": 80000, "shared_short_code": 14500 },
+  "currency": "RWF"
+}
+```
+
+`kind` and `carrier` filter the list; `carrier=mtn` also lists numbers on both
+networks. Each number's `monthlyPriceMinor` is what a month of it costs, in
+RWF, and `prices` gives the same per kind. A dedicated short code has its own
+price:
+
+| Kind | A month |
+| --- | --- |
+| Long code | 14,500 RWF |
+| Keyword on the shared short code | 14,500 RWF |
+| Dedicated short code (MTN and Airtel) | 80,000 RWF |
+
+The dashboard shows the price before you confirm, and [Pricing](/account/pricing) has
+the current ones. A kind whose price is `null` is not on sale yet: leasing it
+answers `409 number_leasing_unavailable`.
+
+Then lease one, with a keyword when `keywordRequired` is `true`:
+
+```bash
+curl https://api.bweze.com/v1/messages/numbers \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"numberId":"NUMBER_ID","keyword":"SALE"}'
+```
+
+The first month is charged to your SMS wallet at once. The answer is `201` with
+the [number](#the-number-object), `active`, or `202` with it `pending` when the
+charge is still settling: it turns `active` by itself once paid, and messages
+to it are held until then. If the wallet cannot pay, the answer is
+`402 insufficient_balance` and nothing is leased: top up on
+**Billing › SMS billing** and try again. A workspace holds up to 10 numbers.
+
+## Renewals
+
+A number renews each month on its `paidThrough` date, charged to the SMS
+wallet. When a month cannot be paid, the number is `suspended` at once:
+messages to it go to nobody (never to another workspace) until the month is
+paid. BWEZE tries the charge again every 6 hours, so topping up the wallet
+brings it back. A number left unpaid for 30 days is released.
+
+## Release
+
+```bash
+curl -X DELETE https://api.bweze.com/v1/messages/numbers/NUMBER_ID \
+  -H "authorization: Bearer bw_sk_..."
+```
+
+Messages to it stop reaching you at once and it goes back to BWEZE's pool.
+The rest of the month already paid is not refunded. A `pending` number can be
+released once its first month is paid (`409 number_pending` before that).
+
+## Where incoming SMS go
+
+1. **To a number you lease.** BWEZE looks at the number the person dialled
+   and, on the shared short code, the first word of the message. A match
+   sends the message to the workspace that leased it.
+2. **Otherwise, to the workspace that last messaged them.** An SMS to any
+   other number goes to the workspace that most recently sent that person an
+   SMS, within the last 24 hours ([Replies](/sms/messaging#replies---get-v1messagesinbound)).
+
+A message routed by a number carries it in `number`:
+
+```json
+{
+  "type": "message.received",
+  "timestamp": "2026-12-08T09:14:31.240Z",
+  "data": {
+    "id": "...",
+    "channel": "sms",
+    "from": "+250788123456",
+    "to": "8080",
+    "body": "SALE 20% please",
+    "receivedAt": "2026-12-08T09:14:31.000Z",
+    "number": { "id": "...", "number": "8080", "keyword": "SALE" }
+  }
+}
+```
+
+## A webhook per number
+
+Give a number its own webhook, and messages to it also go there as
+`message.received`, signed like your
+[workspace webhooks](/sms/webhooks#check-the-signature), with up to 10
+headers of your own. Their values are never shown back.
+
+```bash
+curl -X PUT https://api.bweze.com/v1/messages/numbers/NUMBER_ID/webhook \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"url":"https://example.rw/webhooks/sale","headers":{"x-api-key":"..."}}'
+```
+
+The answer's `secret` (`whsec_...`) signs its deliveries and is shown only
+then. Every save makes a new one. `DELETE .../webhook` removes it.
+
+## Sending from a long code
+
+To have people reply to the number they got a message from, send it from your
+long code: put the number in [`from`](/sms/messaging#send---post-v1messages).
+
+## API
+
+Every path is under `https://api.bweze.com/v1/messages`. Reads need
+`message:read`; everything else needs `message:send`.
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/numbers` | Your numbers; `?all=1` adds released ones |
+| `GET` | `/numbers/available` | What BWEZE can lease you, and the monthly price |
+| `POST` | `/numbers` | [Lease](#lease-one) one: `{ numberId, keyword? }` |
+| `GET` | `/numbers/{id}` | One number |
+| `DELETE` | `/numbers/{id}` | [Release](#release) it |
+| `PUT` | `/numbers/{id}/webhook` | Set its [webhook](#a-webhook-per-number) |
+| `DELETE` | `/numbers/{id}/webhook` | Remove its webhook |
+
+### The number object
+
+```json
+{
+  "id": "...",
+  "kind": "shared_short_code",
+  "number": "8080",
+  "keyword": "SALE",
+  "carrier": "all",
+  "status": "active",
+  "leasedAt": "2026-12-08T09:00:00.000Z",
+  "paidThrough": "2027-01-08T09:00:00.000Z",
+  "suspendedAt": null,
+  "releasedAt": null,
+  "monthlyPriceMinor": 14500,
+  "webhook": null
+}
+```
+
+`status` is `pending`, `active`, `suspended` or `released`. `monthlyPriceMinor`
+is what its next month costs, in RWF, at its kind's price (`null` while that
+kind is not on sale).
+
+### SDK
+
+With [`@bweze/sms`](https://www.npmjs.com/package/@bweze/sms) (from its next
+release):
+
+```ts
+import { BwezeMessaging } from "@bweze/sms";
+
+const sms = new BwezeMessaging({ apiKey: process.env.BWEZE_API_KEY! });
+
+const { numbers } = await sms.numbers.available({ kind: "shared_short_code" });
+const code = numbers[0];
+if (code && code.monthlyPriceMinor !== null) {
+  const leased = await sms.numbers.lease({ numberId: code.id, keyword: "SALE" });
+  const { secret } = await sms.numbers.setWebhook(leased.id, { url: "https://example.rw/webhooks/sale" });
+}
+```
+
+`list`, `get`, `release` and `removeWebhook` cover the rest of the table above.
+
+## Errors
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `invalid_keyword` | 400 | Not 2 to 20 letters or digits, missing on a shared short code, or given for another kind |
+| `insufficient_balance` | 402 | The SMS wallet cannot pay the first month |
+| `number_not_found` | 404 | No number with that `id` in this workspace |
+| `number_unavailable` | 409 | That number is not in the pool any more |
+| `number_taken` | 409 | Someone leased it a moment before you |
+| `keyword_taken` | 409 | Another workspace holds that keyword on that code |
+| `keyword_reserved` | 409 | That word is [reserved](#keywords) |
+| `too_many_numbers` | 409 | The workspace holds 10 already |
+| `number_leasing_unavailable` | 409 | That kind of number is not on sale yet |
+| `number_pending` | 409 | Its first month is still settling; release it after |
+| `billing_unavailable` | 503 | BWEZE billing did not answer; try again in a few minutes |

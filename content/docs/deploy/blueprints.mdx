@@ -1,0 +1,99 @@
+---
+title: Blueprints
+description: Declare a repository's services, datastores and variables in bweze.json; each push applies it before the services build.
+icon: FileCode
+---
+
+A blueprint is a `bweze.json` file at the root of your repository. It says
+which services the repository runs, with their settings, variables and
+datastores, and BWEZE makes the project match it on every push.
+
+```json
+{
+  "$schema": "https://docs.bweze.com/schemas/bweze.json",
+  "version": 1,
+  "envGroups": {
+    "shared": { "LOG_LEVEL": "info" }
+  },
+  "datastores": [{ "name": "cache", "memoryMi": 256 }],
+  "services": [
+    {
+      "name": "web",
+      "port": 3000,
+      "start": "node server.js",
+      "preDeploy": "npm run migrate",
+      "envGroups": ["shared"],
+      "env": { "NODE_ENV": "production" },
+      "datastores": ["cache"],
+      "sleepAfterMinutes": 30
+    },
+    {
+      "name": "mailer",
+      "kind": "worker",
+      "start": "node worker.js",
+      "envGroups": ["shared"],
+      "datastores": [{ "name": "cache", "env": "QUEUE_URL" }]
+    },
+    {
+      "name": "report",
+      "kind": "cron",
+      "start": "node report.js",
+      "schedule": "0 2 * * *",
+      "attempts": 3
+    }
+  ],
+  "domains": ["shop.example.com"]
+}
+```
+
+With `$schema`, editors complete and check the file as you type.
+
+## What it declares
+
+| Field | |
+|---|---|
+| `services[]` | `name`, `kind` (`web`, `private`, `worker`, `cron`; default `web`), `port`, `start`, `preDeploy`, and for cron jobs `schedule`, `timeLimitSeconds` and `attempts`; `sleepAfterMinutes` for web services |
+| `services[].env` | Variables for that service |
+| `services[].envGroups` | Names from `envGroups`, applied in order before `env` |
+| `services[].datastores` | [Datastores](/deploy/datastores) to link, as `REDIS_URL` or the variable you name |
+| `datastores[]` | `name`, `memoryMi`, and `storageGi` (set when it is created) |
+| `envGroups` | Named sets of variables services share |
+| `domains` | Custom domains the project should serve |
+
+Every service in a blueprint builds from the repository and branch the
+blueprint is in.
+
+## On each push
+
+When you push to a branch one of your services deploys, BWEZE reads
+`bweze.json` at that commit, plans what would change, and applies it before
+the services build. A service the blueprint adds builds that same commit.
+
+- **Created:** services and datastores the project does not have yet.
+- **Changed:** settings that differ, variables whose value differs, datastore
+  memory, missing datastore links.
+- **Never deleted:** a service or datastore the blueprint no longer names is
+  kept, and the plan says so. Delete it in the dashboard when you mean to.
+- **Never changed:** a service's kind, and a datastore's volume size. The plan
+  says so instead of applying.
+- **Domains** are added and verified in [Domains](/domains); the plan
+  lists the ones that are not serving yet.
+
+A `bweze.json` that is not valid changes nothing, and the push still deploys.
+The project's **Blueprint** panel shows the newest run: its steps, what failed
+and why. Variable values never appear in a plan, only their names.
+
+## Plan before you push
+
+From the project's **Blueprint** panel, paste a `bweze.json` and choose
+**Plan**, or **Apply** to run it now. The API does the same, for scripts and
+the CLI:
+
+```bash
+curl -X POST https://api.bweze.com/v1/projects/PROJECT_ID/blueprint \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d "{\"blueprint\": $(cat bweze.json), \"apply\": false}"
+```
+
+Planning needs `deployment:read`; applying (`"apply": true`) needs
+`deployment:update`. `GET` on the same path lists the project's runs.

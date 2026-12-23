@@ -1,0 +1,158 @@
+---
+title: Domains quickstart
+description: Search for a domain, see its price, buy it in your name from your Domains wallet, and add your first DNS record.
+icon: Rocket
+---
+
+You'll find a free name, check what it costs, buy it in your name and add a DNS
+record, all from a terminal. The same steps are on the **Domains** pages of the
+[BWEZE dashboard](dashboard:/).
+
+Already own a domain? Go to [Connect a domain you own](/domains/connect).
+
+## Before you start
+
+- A BWEZE account with a workspace, as its owner or an admin. BWEZE is in
+  alpha: a new account waits on the waitlist until we let it in.
+- The price of the domain in the [Domains wallet](/account/billing#top-up). A
+  `.rw` is 30,000 RWF a year, a `.com` 18,000
+  ([Prices](/domains/register#prices)). Only owners can top up.
+- [Node.js](https://nodejs.org) 22.22 or later (20.20 or later also works on
+  the 20 line).
+
+## Buy a domain
+
+<Steps>
+<Step>
+
+### Install the CLI and sign in
+
+```npm
+npm install -g bweze
+```
+
+In the dashboard, open **Manage workspace › API tokens**, create a token from
+the **DNS editor** template and copy its `bw_sk_...` secret. Then:
+
+```bash
+bweze login     # paste the token when it asks
+```
+
+</Step>
+<Step>
+
+### Search
+
+```bash
+bweze domains search acme
+```
+
+It lists the name under each ending BWEZE sells, whether it is free, and its
+price for one year in RWF. To ask the `.rw` registry about one name:
+
+```bash
+bweze domains check acme
+```
+
+`unknown` means the registry did not answer: try again later.
+
+</Step>
+<Step>
+
+### Say who owns it
+
+The domain is registered in your name, so the registry needs its owner. Save
+the details in `owner.json`:
+
+```json title="owner.json"
+{
+  "name": "Aline Uwase",
+  "email": "aline@example.com",
+  "phone": "0788123456",
+  "street": ["KG 7 Ave"],
+  "city": "Kigali",
+  "countryCode": "RW"
+}
+```
+
+Add `"organization"` if a company owns it. BWEZE keeps the details for your
+workspace, so later purchases don't need the file.
+
+</Step>
+<Step>
+
+### Check the price, then buy
+
+`--dry-run` shows the price and buys nothing:
+
+```bash
+bweze domains buy acme.rw --registrant @owner.json --dry-run
+```
+
+This one **spends money**. It asks first, then takes the price from the Domains
+wallet:
+
+```bash
+bweze domains buy acme.rw --registrant @owner.json
+```
+
+Add `--years 2` to register it for longer, or `--project <projectId>` to buy it
+for a project.
+
+</Step>
+<Step>
+
+### Follow it
+
+```bash
+bweze domains list
+```
+
+| Status | What it means |
+| --- | --- |
+| `requested` | Paid for, and BWEZE is registering it. Most names, `.rw` included, are completed by hand for now |
+| `registered` | It's yours until the date shown |
+| `failed` | It could not be registered. The full price is back in your Domains wallet |
+
+</Step>
+<Step>
+
+### Add a DNS record
+
+Once the domain is `registered`, it has a zone on BWEZE's nameservers. Point its
+`www` name at a server:
+
+```bash
+bweze domains dns records set acme.rw --name www --type A --value 203.0.113.10
+```
+
+Setting a record replaces every record with the same name and type
+([Records](/domains/dns#records)).
+
+</Step>
+</Steps>
+
+<Callout type="warn" title="BWEZE's nameservers are not public yet">
+  You can add records now, but they don't answer on the internet until the
+  notice on [DNS](/domains/dns) is gone.
+</Callout>
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `insufficient_balance` | The Domains wallet can't cover the price. Nothing was charged. An owner [tops up](/account/billing#top-up) |
+| `domain_taken` | Someone has registered it. Search for another |
+| `domain_not_sold` | BWEZE does not sell that ending. See [Prices](/domains/register#prices) |
+| `invalid_registrant` | A detail of the owner is missing or wrong; the message says which |
+| `token_permission_denied` | Create a token from the **DNS editor** template |
+
+Every code is on [Error codes](/api/errors).
+
+## Next
+
+- [Buy a domain](/domains/register): renewals, WHOIS privacy and buying from the
+  API.
+- [DNS](/domains/dns): record types, and email records.
+- [Transfer a domain in](/domains/transfer).
+- [Deploy quickstart](/deploy/quickstart): something to put on it.

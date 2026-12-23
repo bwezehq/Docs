@@ -1,0 +1,147 @@
+---
+title: Voice AI
+description: Speech to text in Kinyarwanda, Kiswahili and Luganda, Kinyarwanda text to speech, and entity extraction in Kinyarwanda and English - the models conversation flows use, as an API.
+icon: AudioLines
+---
+
+Voice AI is the speech and language models [conversation flows](/sms/conversations)
+run on, as three calls you can make yourself. Try them under
+**SMS › Voice AI** in the BWEZE dashboard.
+
+| | Languages | Path |
+| --- | --- | --- |
+| Speech to text | Kinyarwanda (`rw`), Kiswahili (`sw`), Luganda (`lg`) | `POST /v1/ai/stt/{lang}` |
+| Text to speech | Kinyarwanda (`rw`) | `POST /v1/ai/tts/{lang}` |
+| Entities | Kinyarwanda (`rw`), English (`en`) | `POST /v1/ai/ner/{lang}` |
+
+Every call needs a secret token (`bw_sk_...`, server-side only) with
+`message:send`. `GET /v1/ai/models` needs no token: it says which languages
+are available just now, with each model and its licence.
+
+## Speech to text - `POST /v1/ai/stt/{lang}`
+
+Send the audio in a multipart field named `audio`, or as the request body
+with its `content-type`. WAV, MP3, OGG, FLAC, AAC, WebM and M4A, up to 5
+minutes and 10 MB.
+
+```bash
+curl https://api.bweze.com/v1/ai/stt/rw \
+  -H "authorization: Bearer bw_sk_..." \
+  -F audio=@answer.wav
+```
+
+```json
+{ "text": "Muraho, nashakaga kumenya igihe ibyo natumije bizagerera i Kigali.", "language": "rw", "durationSeconds": 4.2, "model": "..." }
+```
+
+## Text to speech - `POST /v1/ai/tts/{lang}`
+
+```bash
+curl https://api.bweze.com/v1/ai/tts/rw \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"text":"Murakoze guhitamo BWEZE.","speechRate":1}' \
+  -o speech.wav
+```
+
+| Field | What it is |
+| --- | --- |
+| `text` | Up to 5,000 characters |
+| `speechRate` | 0.5 (slower) to 2 (faster), default 1 |
+
+It answers the speech as `audio/wav`.
+
+<Callout type="warn" title="No Kinyarwanda voice yet">
+  No Kinyarwanda voice with a licence that allows commercial use exists yet,
+  so text to speech answers `501 tts_unavailable` and charges nothing.
+  `GET /v1/ai/models` shows `tts.rw.available: true` once BWEZE turns one on.
+  Flows play your own recordings (`audioUrl`) until then.
+</Callout>
+
+## Entities - `POST /v1/ai/ner/{lang}`
+
+Finds people, places, organisations, dates and more in text of up to 5,000
+characters.
+
+```bash
+curl https://api.bweze.com/v1/ai/ner/rw \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"text":"Uwase Marie yageze i Kigali ku wa mbere avuye muri MTN Rwanda."}'
+```
+
+```json
+{
+  "language": "rw",
+  "entities": [
+    { "text": "Uwase Marie", "label": "person", "start": 0, "end": 11, "score": 0.86 },
+    { "text": "Kigali", "label": "location", "start": 21, "end": 27, "score": 0.95 }
+  ],
+  "byLabel": { "person": ["Uwase Marie"], "location": ["Kigali", "Rwanda"], "organisation": ["MTN"], "date": ["ku wa mbere"] }
+}
+```
+
+`labels` picks what to look for, 1 to 20 of: `person`, `location`,
+`organisation`, `date`, `time`, `money`, `percent`, `quantity`, `ordinal`,
+`cardinal`. Without it, the first four. `start` and `end` are character
+offsets in `text`; `byLabel` lists every label asked for, found or not.
+
+## Try it without a token
+
+Each call also answers at `/public` (`POST /v1/ai/stt/rw/public`, and so on)
+with no token and no charge, for demos and trying a language: 20 requests a
+day per IP address, audio up to 30 seconds and text up to 300 characters.
+After that it answers `429 rate_limited`.
+
+## What it costs
+
+| Call | Price | Meter |
+| --- | --- | --- |
+| Speech to text | 20 RWF a minute of audio, billed by the second | `ai_stt_second` |
+| Text to speech | 20 RWF per 1,000 characters | `ai_tts_char` |
+| Entities | 1 RWF a request | `ai_ner_call` |
+
+A 45-second recording costs 15 RWF to transcribe. Requests that fail cost
+nothing. Voice AI used inside a flow is part of the
+[call's price](/sms/conversations#what-it-costs) and is not charged again. It is
+paid from the SMS wallet; a request without enough in it answers `402
+insufficient_balance`. See [Pricing](/account/pricing#prices).
+
+## SDK
+
+With [`@bweze/sms`](https://www.npmjs.com/package/@bweze/sms) (from its next
+release; until then, use the HTTP routes above):
+
+```ts
+import { BwezeMessaging } from "@bweze/sms";
+
+const sms = new BwezeMessaging({ apiKey: process.env.BWEZE_API_KEY! });
+
+const { text } = await sms.ai.stt("rw", audioFile);              // a Blob or File goes as multipart
+const wav = await sms.ai.tts("rw", { text: "Murakoze" });        // ArrayBuffer
+const { byLabel } = await sms.ai.ner("en", { text: "Aline flew to Kampala on Friday." });
+const models = await sms.ai.models();
+```
+
+## Moving from Pindo
+
+Speech to text takes the audio in a multipart field named `audio`, the way
+Pindo's does, with the language in the path: change the URL to
+`https://api.bweze.com/v1/ai/stt/{lang}` and the token to a `bw_sk_...` one.
+Kinyarwanda, Kiswahili and Luganda are available; text to speech waits for a
+licensed Kinyarwanda voice, as above.
+
+## Errors
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `unsupported_language` | 400 | The language in the path is not one this call supports |
+| `invalid_audio` | 400 | No audio, or a format BWEZE cannot read |
+| `invalid_text` | 400 | `text` is missing or empty |
+| `invalid_labels` | 400 | `labels` is not 1 to 20 of the labels above |
+| `audio_too_long` | 413 | Over 5 minutes or 10 MB (30 seconds without a token) |
+| `text_too_long` | 413 | Over 5,000 characters (300 without a token) |
+| `insufficient_balance` | 402 | Top up the SMS wallet |
+| `rate_limited` | 429 | 20 requests today without a token |
+| `tts_unavailable` | 501 | No licensed voice for this language yet |
+| `voice_ai_unavailable` | 503 | Voice AI is not switched on just now |

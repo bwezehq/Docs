@@ -1,0 +1,65 @@
+---
+title: Functions
+description: Serverless functions per project - one module on Deno, asleep until a request arrives, billed per request and for memory while it runs.
+icon: Braces
+---
+
+A function is one module that answers HTTP requests at its own address:
+
+```
+https://fn-<name>-<project>.bweze.app
+```
+
+It belongs to a [project](/deploy/projects), with or without a backend. It runs
+on Deno, sleeps when nobody calls it (after 5 idle minutes by default) and
+wakes on the next request, which waits while it starts.
+
+## Write one
+
+A function exports one handler that takes a `Request` and returns a
+`Response`. Every path on its address reaches it:
+
+```js
+module.exports = async (req) => {
+  const url = new URL(req.url);
+  return new Response(JSON.stringify({ hello: Deno.env.get('GREETING'), path: url.pathname }), {
+    headers: { 'content-type': 'application/json' },
+  });
+};
+```
+
+Create it from the project's page (**Functions > New function**), or call the
+dashboard API:
+
+```bash
+curl -X POST https://api.bweze.com/api/internal/projects/<project-id>/functions \
+  -H 'content-type: application/json' --cookie "$SESSION" \
+  -d '{ "name": "hello", "code": "module.exports = async () => new Response(\"hi\")",
+        "env": { "GREETING": "Muraho" }, "secrets": { "API_KEY": "..." } }'
+```
+
+| Field | Default | |
+| --- | --- | --- |
+| `name` | | 1-24 lowercase letters, digits and hyphens |
+| `code` | | One module, at most 256 KiB |
+| `env` | `{}` | Plain variables, read with `Deno.env.get` |
+| `secrets` | `{}` | Encrypted at rest; also read with `Deno.env.get` |
+| `memoryMi` | `128` | 64 to 1024 MiB |
+| `timeoutSeconds` | `60` | 1 to 300 per request |
+| `sleepAfterMinutes` | `5` | 5 to 1440 idle minutes before it sleeps |
+
+`PATCH /api/internal/functions/<id>` changes any of these, or `status`
+(`active` or `stopped`); a secret set to `null` is removed. A function sees
+only its own variables and secrets.
+
+## Verify Bweze Auth users
+
+When the project's backend runs [Bweze Auth](/deploy/bweze-auth), the function
+gets `BWEZE_AUTH_JWKS_URL` and `BWEZE_AUTH_ISSUER`, so it can check a user's
+JWT without calling anything else.
+
+## Pricing
+
+Functions are billed per request and for their configured memory while they
+run (measured by the second, billed per GiB-hour). A sleeping function costs
+nothing. Prices are on the [pricing page](/account/pricing).

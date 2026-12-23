@@ -1,0 +1,10 @@
+{
+  "title": "CLI reference",
+  "description": "The bweze command",
+  "icon": "SquareTerminal",
+  "root": true,
+  "pages": [
+    "index",
+    "commands"
+  ]
+}

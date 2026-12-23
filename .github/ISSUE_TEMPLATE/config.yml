@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Help with your account or a project
+    url: https://bweze.com/support/
+    about: Issues here are public and only about the documentation.
+  - name: Is something down?
+    url: https://status.bweze.com
+    about: The live state of every BWEZE service.
+  - name: Report a vulnerability
+    url: https://bweze.com/security/
+    about: Please report it privately, never in an issue.

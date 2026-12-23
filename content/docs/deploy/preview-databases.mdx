@@ -1,0 +1,47 @@
+---
+title: Preview databases
+description: Each PR preview gets its own copy of the backend's database, with its users, served by its own data API, and dropped when the preview ends.
+icon: GitFork
+---
+
+A [preview](/deploy/git#pull-request-previews) runs your pull request's code. With a preview
+database, it also gets its own copy of your backend's data, so it can write,
+migrate and break things without touching production.
+
+## Turn it on
+
+On your frontend project's page, under **Preview databases**, choose the
+[backend](/deploy/backends) its previews should copy. From then on, each new
+preview of the project gets a branch of that backend's database:
+
+- **A copy** of the backend's database when the preview starts: tables and
+  data, row-level security policies and grants, and
+  [Bweze Auth](/deploy/bweze-auth)'s users and sessions (they live in the same
+  database), so your test accounts sign in to the preview as they do in
+  production.
+- **Its own data API** at `https://<backend>-br-<id>.bweze.app`, the same
+  REST API as the backend's, behind the project's firewall. The backend's
+  keys and your users' tokens work there, and RLS applies as in production.
+- **Two variables** in the preview: `BWEZE_BRANCH_URL` (that API) and
+  `BWEZE_BRANCH_DATABASE` (the copy's name).
+
+```js
+const api = process.env.BWEZE_BRANCH_URL ?? process.env.BACKEND_URL;
+const res = await fetch(`${api}/notes?select=body`, {
+  headers: { authorization: `Bearer ${token}` },
+});
+```
+
+Writes stay in the copy. When the preview closes or expires (after 72 hours),
+the copy and its API go with it. Choosing **None** stops branching and drops
+the copies of the running previews.
+
+## Good to know
+
+- The copy is made from a template when the backend's database is idle, and
+  otherwise by dump and restore, which takes longer for a large database. The
+  panel shows each branch as pending until its API answers.
+- Scheduled jobs (pg_cron) run only in the backend's own database, never in a
+  copy.
+- A preview database counts toward the backend's storage and compute while it
+  exists.

@@ -1,0 +1,65 @@
+---
+title: Networking
+description: Who can reach a service, what a service can reach, and the per-project firewall.
+icon: Network
+---
+
+## Default deny
+
+Every workspace runs in its own network, closed by default:
+
+- **In**: the internet reaches a web service only through BWEZE's edge, over
+  HTTPS on its `bweze.app` URL or your domains. Nothing else gets in.
+- **Between services**: your workspace's services reach each other directly;
+  a private service answers at `http://app-<name>-<id>`. Other workspaces
+  cannot reach them.
+- **Out**: services can call anything on the public internet, but never
+  private, carrier-grade NAT, link-local or loopback addresses. TCP port 25 is
+  closed, to keep spam off the network: send email through a provider on port
+  587, 465 or 2525.
+- **Backends**: apps reach a [backend](/deploy/backends) through its public URL,
+  like any other client.
+
+BWEZE runs in one data center.
+
+## Firewall
+
+Each project has an ordered list of rules that allow or block an IP address
+or range (CIDR), applied at the edge before a request reaches your service.
+
+```bash
+bweze projects firewall add <projectId> -a block -c 203.0.113.0/24 --note "scraper"
+bweze projects firewall add <projectId> -a allow -c 198.51.100.7/32 --note "office"
+bweze projects firewall list <projectId>
+bweze projects firewall delete <ruleId>
+```
+
+```bash
+curl -X POST https://api.bweze.com/v1/projects/PROJECT_ID/firewall \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "action": "block", "cidr": "203.0.113.0/24", "note": "scraper" }'
+```
+
+How rules apply:
+
+1. Rules are checked in order, and the first one that matches wins.
+2. A blocked request gets `403`.
+3. With no matching rule, the request is let through, **unless the list has
+   any `allow` rule**: then it works as an allowlist, and everything not
+   allowed is blocked.
+
+A project has at most 100 rules. The client address is the one Cloudflare's
+edge saw (`CF-Connecting-IP`), which a client cannot forge.
+
+## Custom domains and SSL
+
+Every hostname gets a certificate automatically. See
+[Connect a domain you own](/domains/connect)
+to connect one you own or buy one.
+
+There is no certificate to request. A domain you own reaches your project
+through the edge once you add its two records at your DNS provider and it
+[verifies](/domains/connect#verify-the-domain). It is routed to the project's
+newest web service (or its backend), and is `active` once its certificate is
+issued and it is served over HTTPS like its `bweze.app` URL. Custom domains need
+a [paid plan](/account/pricing#plans).

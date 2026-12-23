@@ -1,0 +1,11 @@
+{
+  "pages": [
+    "(start)",
+    "deploy",
+    "sms",
+    "domains",
+    "account",
+    "api",
+    "cli"
+  ]
+}

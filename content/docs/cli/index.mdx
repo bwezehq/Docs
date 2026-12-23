@@ -1,0 +1,240 @@
+---
+title: The bweze CLI
+description: Install bweze, sign in with a token, and drive projects, services, jobs, domains, SMS and backends from the terminal.
+icon: SquareTerminal
+---
+
+`bweze` does from a terminal what the dashboard does, for people and for
+agents alike: tables and prompts at a keyboard, `--json` and no prompts in
+scripts and CI.
+
+## Install
+
+```npm
+npm install -g bweze
+```
+
+It needs Node.js 22.22 or later, or 20.20 or later on the 20 line. Without
+installing, prefix any command with
+`npx bweze`. Run `bweze --help` for the command groups and
+`bweze <group> --help` for one group's commands and flags; every command is in
+the [command reference](/cli/commands).
+
+## Sign in
+
+Create an [API token](/account/api-tokens) in the BWEZE dashboard under
+**Manage workspace › API tokens** (a secret `bw_sk_...` token), then:
+
+```bash
+bweze login --api-key bw_sk_...   # checks the token with GET /v1/me, then saves it
+bweze whoami                      # who the CLI acts as
+bweze current                     # the workspace and project it is pointed at
+bweze logout                      # forget the saved token
+```
+
+`bweze login` with no flags asks you to paste the token. The token is saved in
+`~/.bweze/credentials.json`, readable only by you; settings go in
+`~/.bweze/config.json`.
+
+In CI, skip the login and pass the token in the environment:
+
+| Variable | What it does |
+| --- | --- |
+| `BWEZE_ACCESS_TOKEN` | The token to use, instead of the saved one |
+| `BWEZE_API_KEY` | The token `bweze sms` and `bweze domains` use instead of the saved login (`--api-key` does the same for one command) |
+| `BWEZE_API_URL` | The API to talk to (default `https://api.bweze.com`); `--api-url` does the same for one command |
+| `BWEZE_PROJECT_ID`, `BWEZE_ORG_ID` | The project and workspace to act on, instead of the linked ones |
+| `BWEZE_TELEMETRY_DISABLED=1` | Turns off the CLI's usage telemetry (`DO_NOT_TRACK` works too) |
+
+## Link a directory
+
+Commands that act on one project's backend (`db`, `storage`, `functions`,
+`secrets`, `schedules`, `logs`) use the project linked to the current
+directory:
+
+```bash
+bweze list                       # every workspace and its projects
+bweze link --project-id <id>     # writes ./.bweze/project.json
+```
+
+## In scripts and agents
+
+- `--json` prints machine-readable output and never prompts; a command that
+  would need an answer fails instead of hanging.
+- `-y`, `--yes` accepts confirmation prompts.
+- The exit code says what went wrong:
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Done |
+| `1` | Any other error |
+| `2` | Not signed in, or the command is not available on BWEZE |
+| `3` | No project linked to this directory |
+| `4` | Not found |
+| `5` | Permission denied (see [API tokens](/account/api-tokens)) |
+| `6` | Not enough balance in the product's wallet (`sms`, `domains`) |
+| `7` | Conflict: taken, already exists, or a step is missing; `details` says which (`sms`, `domains`) |
+| `8` | Rate limited: wait and retry (`sms`, `domains`) |
+| `9` | BWEZE could not be reached (`sms`, `domains`) |
+
+With `--json`, `bweze sms` and `bweze domains` print a failure on stderr as
+`{ "error", "code", "status", "docsUrl", "details" }`, the same fields the
+`@bweze/sms` and `@bweze/domains` packages put on `BwezeError`.
+
+`bweze jobs run` exits with the code of the command it ran.
+
+### The approval guard
+
+With `BWEZE_GUARD=1` set (or `bweze link --guard` for one project), destructive
+operations stop before they run: dropping or truncating tables, `DELETE` or
+`UPDATE` without a `WHERE`, changing row-level security, deleting a project,
+bucket, function or secret, rotating a key. The CLI shows a brief on a page on
+`localhost` and runs the command only once a person approves it there.
+
+An agent explains itself to the approver with `--reason` (what and why),
+`--impact` (who or what is affected, whether it can be undone) and
+`--recommendation`. `--flag-destructive` asks for approval on a command the
+guard would let through; it can never wave one through.
+
+## Commands
+
+### Projects
+
+```bash
+bweze projects list
+bweze projects create acme-web -t frontend        # or -t backend
+bweze projects get --project <id>
+bweze projects exec <projectId> ls -la /app       # one command in the running container
+```
+
+`exec` is the [Terminal](/deploy/projects#terminal---post-v1projectsidexec): 30
+seconds, 256 KB of output, and it needs the `terminal:exec` permission.
+
+### Services and jobs
+
+```bash
+bweze services list <projectId>
+bweze services show <serviceId>
+bweze services set <serviceId> --start-command "node dist/server.js" --port 8080
+bweze services set <serviceId> --pre-deploy-command "npm run migrate"
+bweze services set <serviceId> --schedule "0 2 * * *" --time-limit 30m   # a cron job
+
+bweze jobs run <serviceId> -- npm run backfill --since 2026-11-01
+bweze jobs run <serviceId> -d -- ./scripts/reindex.sh   # start it and return
+bweze jobs list <serviceId>
+bweze jobs logs <serviceId> <jobId> --follow
+bweze jobs cancel <serviceId> <jobId>
+```
+
+See [Services](/deploy/services) and [Jobs and cron](/deploy/jobs).
+
+### Domains
+
+`bweze domains` mirrors the [`@bweze/domains`](https://www.npmjs.com/package/@bweze/domains)
+package, one command per call:
+
+```bash
+bweze domains search acme                         # free names and their yearly price
+bweze domains check acme                          # ask the .rw registry directly
+bweze domains buy acme.rw --dry-run               # the price, nothing bought
+bweze domains buy acme.rw --years 2 --project <projectId> --yes
+bweze domains buy acme.co.rw --registrant @owner.json --yes
+bweze domains list
+bweze domains renew <registrationId> --years 1 --yes
+bweze domains transfer acme.com --auth-code <code> --yes
+bweze domains auto-renew <registrationId> off
+bweze domains privacy <registrationId> on
+
+bweze domains dns zones list
+bweze domains dns zones create acme.com           # exit 7 + the TXT record to add if unproven
+bweze domains dns records set acme.rw --type A --value 203.0.113.10
+bweze domains dns records set acme.rw --name www --type CNAME --value acme.rw.
+bweze domains dns records delete acme.rw --name www --type CNAME
+```
+
+`buy`, `renew` and `transfer` spend from the Domains wallet: they ask first, and
+need `--yes` in a script. To connect a domain you already own to a project's
+site, use `bweze projects domains connect <projectId> app.example.com`. See
+[Domains](/domains) and [DNS](/domains/dns).
+
+### Scheduled URLs and the firewall
+
+```bash
+bweze projects cron list <projectId>
+bweze projects cron create <projectId> -n nightly-report -s "0 6 * * *" -u https://acme.bweze.app/api/report
+bweze projects cron disable <jobId>
+
+bweze projects firewall list <projectId>
+bweze projects firewall add <projectId> -a block -c 203.0.113.0/24 --note "scraper"
+bweze projects firewall delete <ruleId>
+```
+
+`projects cron` calls a URL on a schedule. To run a command on a schedule,
+make the service a [cron job](/deploy/jobs#cron-jobs) instead.
+
+### SMS
+
+`bweze sms` mirrors the [`@bweze/sms`](https://www.npmjs.com/package/@bweze/sms)
+package:
+
+```bash
+bweze sms preview --body "Your code is 4821"            # encoding and billed SMS, no charge
+bweze sms send --to 0788123456 --body "Your code is 4821" --yes
+bweze sms send --to 0788123456 --body "Order 42 is ready" --channel whatsapp,sms \
+  --wa-template order_ready --wa-param 42 --idempotency-key order-42 --yes
+bweze sms get <messageId>                               # every attempt and delivery report
+bweze sms inbound --limit 20                            # replies, newest first
+bweze sms lookup 0788123456                             # valid? mobile? MTN or Airtel?
+
+bweze sms verify start --to 0788123456 --app-name Acme --yes
+bweze sms verify check <verificationId> 482193          # exit 3 if the code is wrong
+```
+
+`send` and `verify start` spend SMS credit: they ask first, and need `--yes` in a
+script; `send --dry-run` shows the cost and sends nothing. See
+[Messaging](/sms/messaging) and [Verify](/sms/verify).
+
+### Backends
+
+These act on the linked project's backend. See [Backends](/deploy/backends).
+
+| Group | Commands |
+| --- | --- |
+| `db` | `query <sql>`, `tables`, `functions`, `indexes`, `policies`, `triggers`, `rpc <fn>`, `export`, `import <file>`, `migrations list\|new\|up` |
+| `storage` | `buckets`, `create-bucket <name>`, `delete-bucket <name>`, `list-objects <bucket>`, `upload <file>`, `download <key>`, `s3-keys list\|create\|delete` |
+| `functions` | `list`, `code <slug>`, `deploy <slug> --file`, `invoke <slug>`, `delete <slug>` |
+| `secrets` | `list`, `get <key>`, `add <key> <value>`, `update <key>`, `delete <key>`, `rotate api-key\|anon-key` |
+| `schedules` | `list`, `get <id>`, `create --name --cron --url --method`, `update <id>`, `delete <id>`, `logs <id>` |
+| `logs <source>` | `bweze.logs`, `postgREST.logs`, `postgres.logs`, `function.logs`, `function-deploy.logs` |
+
+```bash
+bweze db query "select id, email from users limit 10"
+bweze db migrations new add-orders && bweze db migrations up --all
+bweze db export --format sql -o backup.sql
+bweze storage upload ./logo.png --bucket public --key brand/logo.png
+```
+
+### Templates, agents and imports
+
+```bash
+bweze create --template nextjs      # a project and its backend, from a starter template
+bweze mcp install                   # the BWEZE MCP server in your coding agents' config
+bweze skills install                # the BWEZE skills for those agents
+bweze import supabase --dry-run     # what a Supabase project would bring over
+```
+
+See [Starter templates](/deploy/templates), [MCP and agent skills](/mcp) and
+[Migrate from Supabase](/deploy/migrate-supabase).
+
+### Not on BWEZE yet
+
+`branch`, `diagnose`, `billing`, `usage`, `backups`, `compute`,
+`orgs members`, `projects update` and `projects delete` print "not available on
+BWEZE" and exit with code `2`. Rename or delete a project
+[in the dashboard](/deploy/projects). `deployments` answers that no deployment
+service is configured: [deploy from Git](/deploy/git).
+
+`db connection-string` prints no URL you can use: Postgres is reachable only
+inside the backend, so nothing outside it can connect over the Postgres
+protocol ([Backends](/deploy/backends)). Use `db query`, or `db export` and
+`db import`.

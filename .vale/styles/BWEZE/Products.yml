@@ -1,0 +1,11 @@
+extends: substitution
+message: "Write '%s' instead of '%s' (STYLE.md, Names)."
+level: error
+ignorecase: false
+swap:
+  'BWEZE Platform': BWEZE Deploy (the product) or the BWEZE dashboard (the app)
+  # Bweze Auth is the name of a feature, spelled that way in the dashboard.
+  'Bweze(?! Auth\b)': BWEZE
+  'BWEZE Dashboard': the BWEZE dashboard
+  'BWEZE CLI tool': the CLI
+  'BWEZE Hosting': BWEZE Deploy

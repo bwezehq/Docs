@@ -1,0 +1,252 @@
+---
+title: Conversations
+description: Conversation flows - voice calls (IVR) and SMS conversations built from steps, started from the API, an incoming call, a text or a schedule, with call history, analytics and recordings.
+icon: Workflow
+---
+
+A flow is a conversation BWEZE has with a phone number: a call that asks
+questions and understands the spoken answer or the key pressed, or the same
+conversation over SMS. You build it from steps on a canvas under
+**SMS › Flows** in the BWEZE dashboard, or send the same graph through the API.
+Every call is recorded with its transcript, the answers it collected and the
+steps it went through.
+
+Every call needs a secret token (`bw_sk_...`, server-side only):
+`message:send` to create, change, publish and start flows, `message:read` to
+read flows, runs and calls.
+
+## Steps
+
+| Step | What it does | Exits |
+| --- | --- | --- |
+| Trigger | How the flow starts. Exactly one per flow | `next` |
+| Question | Says a prompt and waits for the answer. **Custom** keeps what was said; **Multiple choice** matches it to one of your answers (by meaning, examples or a key) | `next` (custom); one per answer plus `fallback` (multiple choice) |
+| Final statement | Says a last line and ends the conversation | None |
+| Action | Calls your API (`webhook`), updates the contact, sends an SMS, or asks for a mobile money payment | `next` and `error` |
+
+Questions and final statements are spoken in Kinyarwanda, English, Kiswahili,
+Luganda or French, or play a recording you give (`audioUrl`). A question asks
+again up to `maxAttempts` times (1 to 5, default 2) when nothing matched, and
+waits `timeoutSeconds` of silence (3 to 30, default 6) before taking the
+answer. A key ends the answer at once.
+
+<Callout type="warn" title="Payment requests are not connected yet">
+  A `payment_request` action always leaves by its `error` exit until mobile
+  money is connected.
+</Callout>
+
+## Triggers
+
+| `trigger` | Starts when | Channel |
+| --- | --- | --- |
+| `http` | You call [`POST /v1/flows/{id}/runs`](#start-a-flow---post-v1flowsidruns) | Voice or SMS |
+| `inbound_call` | Someone calls `number` | Voice |
+| `inbound_sms` | Someone texts `number`, starting with `keyword` if you set one | SMS (it can call back) |
+| `schedule` | At `at`, for every number in a contact group, once or `daily`, `weekly`, `monthly` until `endsAt` | Voice or SMS |
+
+## Variables
+
+Any text in a step can use variables. Type `@` in the dashboard to pick one.
+
+| Variable | What it holds |
+| --- | --- |
+| `@contact.name`, `@contact.phone`, `@contact.<field>` | The contact being called |
+| `@variable.<name>` | A question's answer (its `saveAs`), or a variable sent when the flow was started |
+| `@variable.<name>.intent`, `@variable.<name>.label` | For multiple choice: the matched answer's id and label |
+| `@variable.<saveAs>.status` | An action's HTTP status |
+| `@variable.<saveAs>.<path>` | A field of an action's JSON answer, such as `@variable.slot.day` |
+
+A variable nobody set is empty. The dashboard marks the ones no earlier step sets.
+
+## Build a flow
+
+`POST /v1/flows` creates a flow with an empty draft (or the `draft` you send),
+`PUT /v1/flows/{id}/draft` saves the graph, and `POST /v1/flows/{id}/publish`
+freezes the draft as the next version and puts the flow live. The dashboard saves
+the draft as you edit.
+
+```bash
+curl -X PUT https://api.bweze.com/v1/flows/FLOW_ID/draft \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"graph":{"nodes":[
+        {"id":"trigger_1","type":"trigger","position":{"x":0,"y":0},"data":{"trigger":"http","channel":"voice"}},
+        {"id":"question_1","type":"question","position":{"x":320,"y":0},"data":{"kind":"multiple_choice","prompt":"Muraho @contact.name! Muzaba muri mu rugo ejo?","language":"rw","saveAs":"home","choices":[{"id":"yes","label":"Yego","examples":["yego","ndahari"],"dtmf":"1"},{"id":"no","label":"Oya","examples":["oya"],"dtmf":"2"}]}},
+        {"id":"final_1","type":"final","position":{"x":640,"y":0},"data":{"text":"Murakoze, tuzabazanira ejo.","language":"rw"}},
+        {"id":"final_2","type":"final","position":{"x":640,"y":160},"data":{"text":"Tuzabahamagara ngo duhitemo undi munsi.","language":"rw"}}
+      ],"edges":[
+        {"id":"e1","source":"trigger_1","target":"question_1","sourceHandle":"next"},
+        {"id":"e2","source":"question_1","target":"final_1","sourceHandle":"choice:yes"},
+        {"id":"e3","source":"question_1","target":"final_2","sourceHandle":"choice:no"},
+        {"id":"e4","source":"question_1","target":"final_2","sourceHandle":"fallback"}
+      ]}}'
+```
+
+A draft is always saved, even when it is not finished; the answer lists its
+`problems` (`{ nodeId, message }`), such as a step that leads nowhere.
+Publishing a draft with problems answers `422 flow_invalid` with the same
+list. Each publish is a new version; runs keep the version they started on.
+
+| Status | Meaning |
+| --- | --- |
+| `draft` | Never published |
+| `live` | The latest version answers its trigger |
+| `paused` | Published, but its trigger starts nothing |
+| `archived` | Kept for its history; it cannot be published again |
+
+`PATCH /v1/flows/{id}` renames a flow or sets its `status` to `live`,
+`paused` or `archived`. `DELETE /v1/flows/{id}` deletes a draft or a paused
+flow; a live or archived one answers `409 flow_in_use`, so its calls stay on
+record. `GET /v1/flows/{id}/versions` lists every published version, newest
+first.
+
+## Build from a prompt - `POST /v1/flows/generate`
+
+Describe the call and BWEZE drafts the graph. Nothing is saved: send the
+`graph` to `PUT /v1/flows/{id}/draft` (the dashboard's **Build from a prompt**
+replaces the draft on the canvas).
+
+```bash
+curl https://api.bweze.com/v1/flows/generate \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"prompt":"Call customers the day before delivery. If they will not be home, ask which day suits them and post it to https://api.example.rw/reschedule.","language":"rw"}'
+```
+
+It answers `{ name, description, graph, problems }`. A workspace can draft 30
+flows a day this way (`429 rate_limited` after that).
+
+## Start a flow - `POST /v1/flows/{id}/runs`
+
+A live flow with an `http` trigger starts one run (and one call) per number.
+
+```bash
+curl https://api.bweze.com/v1/flows/FLOW_ID/runs \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -H "idempotency-key: deliveries-2026-12-11" \
+  -d '{"to":["0788123456","0722123456"],"variables":{"order":"KL-1042"}}'
+```
+
+| Field | What it is |
+| --- | --- |
+| `to` | One number or up to 1,000, in any form [Messaging accepts](/sms/messaging#numbers) |
+| `variables` | Values the flow reads as `@variable.<name>`, up to 4 KB |
+
+It answers `202` with `{ runs }`, one per number, each with its `callId`. A
+retry with the same `Idempotency-Key` starts nothing new. A flow that is not
+live answers `409 flow_not_live`; one with another trigger, `409
+wrong_trigger`. The dashboard's **Test call** calls one number with the published
+version, whatever the trigger.
+
+## Runs and calls
+
+| Request | Returns |
+| --- | --- |
+| `GET /v1/flows/{id}/runs?status&before&limit` | `{ runs }`, newest first |
+| `GET /v1/flows/{id}/runs/{runId}` | The run with its `transcript`, `variables`, `path` (the steps in order), `logs` and `call` |
+| `GET /v1/calls?flowId&status&bucket&from&to&before&limit` | `{ calls }`, newest first |
+| `GET /v1/calls/{id}` | The call and its `run` (`null` for a call no flow answered) |
+| `GET /v1/calls/{id}/recording` | The recording, `audio/wav`; `404 recording_not_found` if there is none |
+
+Page with `before` (the last call's `createdAt`, or the last run's
+`startedAt`) and `limit`. A call's
+`durationSeconds` runs from answer to hangup; `billedSeconds` is what it is
+charged for.
+
+| `status` | `bucket` |
+| --- | --- |
+| `completed`, `ongoing`, `user_hangup` | `connected` |
+| `missed`, `busy`, `failed` | `not_connected` |
+| `queued`, `calling`, `ringing` | `pending` |
+
+## Analytics - `GET /v1/calls/analytics`
+
+`?flowId&range=day|week|month|quarter|year` (default `month`) answers the cards
+the dashboard shows and the series behind **Status over time**:
+
+```json
+{
+  "range": "week",
+  "cards": { "total": 68, "reached": 49, "reachRate": 0.72, "unreachable": 16, "pending": 3, "seconds": 963, "minutes": 16.05 },
+  "statuses": { "completed": 43, "ongoing": 1, "user_hangup": 5, "missed": 8, "busy": 5, "failed": 3, "queued": 1, "calling": 1, "ringing": 1 },
+  "series": [{ "at": "2026-12-04T00:00:00.000Z", "connected": 8, "notConnected": 2, "pending": 0 }]
+}
+```
+
+`GET /v1/calls/usage?range=` answers the billed `seconds` and `minutes` with
+`byFlow` and `byDay`, the numbers on the dashboard's **Voice usage** page.
+
+## Export - `GET /v1/calls/export`
+
+`?flowId&from&to` answers a CSV with one row per transcript line (a call with
+no transcript is one row): `call_id`, `flow`, `direction`, `from`, `to`,
+`status`, `bucket`, `started_at`, `answered_at`, `ended_at`,
+`duration_seconds`, `billed_seconds`, `speaker`, `line_at`, `offset_seconds`,
+`text`, `recording_url`. At most 50,000 calls per export.
+
+## What it costs
+
+A call costs **40 RWF a minute, in or out, billed by the second**
+(`voice_minute`), from the time it is answered: a call of 1 minute 30
+seconds is 60 RWF. A call that is not answered costs nothing. Speech recognition, speech
+and entity extraction inside a flow are part of that price. SMS steps are
+billed like any [message](/sms/messaging#segments-and-billing), and actions are
+free. Calls are paid from the SMS wallet; see [Pricing](/account/pricing#prices).
+
+Starting a voice flow with too little in the wallet answers `402
+insufficient_balance`.
+
+## SDK
+
+[`@bweze/sms`](https://www.npmjs.com/package/@bweze/sms) has the same calls
+from its next release; until then, use the HTTP routes above:
+
+```ts
+import { BwezeMessaging } from "@bweze/sms";
+
+const sms = new BwezeMessaging({ apiKey: process.env.BWEZE_API_KEY! });
+
+const draft = await sms.flows.generate({ prompt: "Confirm tomorrow's delivery", language: "rw" });
+const flow = await sms.flows.create({ name: draft.name, draft: draft.graph });
+await sms.flows.publish(flow.id);
+
+const runs = await sms.flows.start(flow.id, { to: ["0788123456"], variables: { order: "KL-1042" } });
+const call = await sms.calls.get(runs[0].callId!);           // status, billedSeconds, run
+const week = await sms.calls.analytics({ flowId: flow.id, range: "week" });
+const csv = await sms.calls.export({ flowId: flow.id });
+```
+
+## Moving from Pindo
+
+The pieces have the same names: Pindo's Conversations are flows here, with
+the same Trigger, Question, Final statement and Action steps, `@variable`
+and `@contact` variables, the same Total calls, Reached, Unreachable and
+Pending cards, and a CSV with one row per transcript line. What is different:
+
+- Rebuild each flow in the dashboard or send its graph to `PUT /v1/flows/{id}/draft`;
+  there is no import of Pindo's export yet. **Build from a prompt** drafts one
+  from a description.
+- A flow is started with `POST /v1/flows/{id}/runs` and a `bw_sk_...` token.
+- Pindo's recursion limit is a question's `maxAttempts`.
+- Calls are billed by the second, not by the started minute.
+
+## Errors
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `flow_not_found` | 404 | No flow with that `id` in your workspace |
+| `run_not_found`, `call_not_found`, `recording_not_found` | 404 | No such run, call or recording |
+| `invalid_graph` | 400 | `graph` is not `{ nodes: [], edges: [] }` |
+| `flow_invalid` | 422 | The draft has `problems`; publishing waits until they are fixed |
+| `flow_not_published` | 409 | Publish the flow before putting it live or starting it |
+| `flow_not_live` | 409 | The flow is paused, archived or never published |
+| `wrong_trigger` | 409 | Only flows with an `http` trigger start from the API |
+| `flow_in_use` | 409 | Only drafts and paused flows can be deleted |
+| `flow_archived` | 409 | An archived flow cannot be published or put live |
+| `invalid_recipient`, `too_many_recipients` | 400 | A number BWEZE cannot call, or more than 1,000 |
+| `invalid_variables` | 400, 413 | `variables` is not an object of text, numbers and booleans, or over 4 KB |
+| `insufficient_balance` | 402 | Top up the SMS wallet |
+| `flow_builder_unavailable` | 503 | Build from a prompt is not switched on just now |
+| `voice_unavailable` | 503 | Calls are not switched on just now |
+| `rate_limited` | 429 | 30 drafts from a prompt today |

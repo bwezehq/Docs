@@ -1,0 +1,286 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+@import 'fumadocs-openapi/css/preset.css';
+
+/* The starter templates are other apps: their class names are not this site's. */
+@source not '../templates';
+
+/* docs.bweze.com in the BWEZE brand identity (https://bweze.com/brand/). Two neutrals
+   swap roles between light and dark; jacaranda marks what matters; panels,
+   cards, code and callouts are square; buttons, chips and switches are pills;
+   no shadows, gradients or glows; Geist for words, uppercase Geist Mono for
+   labels; emphasis is medium, never bold. Light or dark is the OS's. */
+
+@theme inline {
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Square everything Fumadocs rounds; .bw-pill puts the pill back on controls. */
+@theme {
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-xl: none;
+  --shadow-2xl: none;
+
+  --color-fd-background: #f0f0ee; /* mist: the page */
+  --color-fd-foreground: #1c1c1c; /* basalt: text */
+  --color-fd-muted: #e6e6e3;
+  --color-fd-muted-foreground: #6b6b67;
+  --color-fd-popover: #fbfbfa;
+  --color-fd-popover-foreground: #1c1c1c;
+  --color-fd-card: #fbfbfa; /* panels sit on the page */
+  --color-fd-card-foreground: #1c1c1c;
+  --color-fd-border: #d4d4d0; /* fog hairlines */
+  --color-fd-primary: #1c1c1c;
+  --color-fd-primary-foreground: #f0f0ee;
+  --color-fd-secondary: #fbfbfa;
+  --color-fd-secondary-foreground: #1c1c1c;
+  --color-fd-accent: #e6e6e3;
+  --color-fd-accent-foreground: #1c1c1c;
+  --color-fd-ring: #2a5afc; /* kivu focus */
+  --color-fd-overlay: rgb(28 28 28 / 0.35);
+
+  --color-bw-jacaranda: #dc99fc;
+  --color-bw-dusk: #8c69b8;
+  --color-bw-sun: #f9e400;
+  --color-bw-ember: #f86c00;
+  --color-bw-kivu: #2a5afc;
+  --color-bw-tea: #00c96c;
+}
+
+@theme static {
+  --color-fd-info: #2a5afc; /* kivu */
+  --color-fd-warning: #f86c00; /* ember */
+  --color-fd-error: #e5484d;
+  --color-fd-success: #00c96c; /* tea */
+  --color-fd-idea: #dc99fc; /* jacaranda */
+}
+
+.dark {
+  --color-fd-background: #1c1c1c; /* basalt */
+  --color-fd-foreground: #f0f0ee;
+  --color-fd-muted: #2c2c2c;
+  --color-fd-muted-foreground: #8f8f8a;
+  --color-fd-popover: #242424;
+  --color-fd-popover-foreground: #f0f0ee;
+  --color-fd-card: #242424;
+  --color-fd-card-foreground: #f0f0ee;
+  --color-fd-border: #343434;
+  --color-fd-primary: #f0f0ee;
+  --color-fd-primary-foreground: #1c1c1c;
+  --color-fd-secondary: #242424;
+  --color-fd-secondary-foreground: #f0f0ee;
+  --color-fd-accent: #2c2c2c;
+  --color-fd-accent-foreground: #f0f0ee;
+  --color-fd-ring: #6f8dff;
+  --color-fd-overlay: rgb(0 0 0 / 0.5);
+}
+
+.dark #nd-sidebar {
+  --color-fd-muted: #2c2c2c;
+  --color-fd-secondary: #242424;
+  --color-fd-muted-foreground: #8f8f8a;
+}
+
+html {
+  scrollbar-gutter: stable;
+}
+
+html > body[data-scroll-locked] {
+  margin-right: 0px !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+
+body {
+  letter-spacing: -0.006em;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: #dc99fc;
+  color: #1c1c1c;
+}
+
+/* ---------- type: Geist headings are regular or medium, never bold ---------- */
+
+b,
+strong,
+.prose :where(strong):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+  font-weight: 500;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 500;
+}
+
+#nd-page h1 {
+  font-weight: 400;
+  letter-spacing: -0.03em;
+}
+
+.prose :where(h2):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+  font-weight: 450;
+  letter-spacing: -0.02em;
+}
+
+.prose :where(h3, h4):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+/* Links: ink text, a jacaranda underline that thickens on hover. */
+.prose :where(a:not([data-card])):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+  font-weight: 400;
+  text-decoration-line: underline;
+  text-decoration-color: #dc99fc;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  transition: text-decoration-thickness 120ms ease;
+}
+
+.prose :where(a:not([data-card])):not(:where([class~='not-prose'], [class~='not-prose'] *)):hover {
+  text-decoration-thickness: 3px;
+}
+
+/* Cards: no underline; the jacaranda edge marks the one under the pointer. */
+.prose a[data-card] {
+  text-decoration: none;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.prose a[data-card]:hover {
+  border-color: #dc99fc;
+}
+
+/* Heading anchors are links too; they stay plain. */
+.prose :where(h1, h2, h3, h4, h5, h6) a {
+  text-decoration: none !important;
+}
+
+/* Inline code: a mono chip on the raised neutral, square like the panels. */
+.prose :where(:not(pre) > code):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+  font-size: 0.875em;
+  letter-spacing: -0.01em;
+  background: var(--color-fd-muted);
+  border: 0;
+  padding: 0.1em 0.35em;
+}
+
+/* Tables: hairline rules, mono caps headers. */
+.prose :where(th):not(:where([class~='not-prose'], [class~='not-prose'] *)) {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-fd-muted-foreground);
+}
+
+/* Sidebar group labels and "On this page": uppercase Geist Mono. */
+#nd-sidebar p,
+#nd-toc h3,
+#nd-tocnav h3 {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#nd-sidebar p {
+  color: var(--color-fd-muted-foreground);
+}
+
+/* The current page in the sidebar: a jacaranda bar at its left edge. */
+#nd-sidebar a[data-active='true'] {
+  position: relative;
+  background: var(--color-fd-accent);
+  color: var(--color-fd-foreground);
+  font-weight: 500;
+}
+
+#nd-sidebar a[data-active='true']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: #dc99fc;
+}
+
+/* ---------- controls are pills ---------- */
+
+#nd-nav button,
+#nd-nav a.rounded-md,
+#nd-subnav button,
+#nd-subnav a.rounded-md,
+#nd-sidebar button[data-search-full],
+#nd-sidebar > div button,
+#nd-page > div > div button,
+.bw-pill,
+[data-theme-toggle],
+kbd {
+  border-radius: 999px;
+}
+
+/* Tabs are not pills: their underline would curve (the API reference's status codes). */
+#nd-page > div > div button[role='tab'] {
+  border-radius: 0;
+}
+
+/* ---------- the header lockup: bweze | DOCS ---------- */
+
+/* One SVG (components/logo.tsx): the label is placed on the letters' x-height,
+   not centred on the logo's box, so no flexbox nudging here. */
+.bw-lockup {
+  display: inline-flex;
+  color: var(--color-fd-foreground);
+}
+
+.bw-lockup svg {
+  display: block;
+}
+
+.bw-lockup-rule {
+  stroke: var(--color-fd-border);
+}
+
+.bw-lockup-product {
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+/* ---------- mono label (kickers, card eyebrows) ---------- */
+
+.bw-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Error codes (/api/errors): each code is an anchor; the linked row lights up. */
+.prose td code[id],
+.prose td span[id] {
+  scroll-margin-top: 7rem;
+}
+
+.prose tr:has(code[id]:target, span[id]:target) {
+  background: color-mix(in srgb, #dc99fc 22%, transparent);
+}

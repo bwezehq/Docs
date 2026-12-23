@@ -1,0 +1,86 @@
+---
+title: Building with agents
+description: The CLI, the MCP server and skills, the SDKs, and the agent-readable docs layer.
+icon: Bot
+---
+
+BWEZE is built to be driven by AI agents as much as by humans.
+
+## CLI - `bweze`
+
+Agents drive BWEZE from the terminal the same way people do:
+
+```bash
+npx bweze login
+bweze projects create acme-web --type frontend
+bweze projects domains search acme
+```
+
+Anything the CLI does is also a plain REST call with a bearer key; see the
+[error contract](#error-contract) below. Calls that spend money or send a
+message accept an idempotency key, so a retry never double-acts.
+
+## MCP server and skills
+
+```bash
+npx bweze mcp install      # Claude Code, Cursor, Codex, VS Code and more
+npx bweze skills install
+```
+
+The first adds the BWEZE MCP server (`npx -y bweze mcp`) to your coding
+agents' config, so they can query the database, deploy functions and read
+logs on the linked project; tools that delete data or spend money wait for
+`confirm: true`. The second installs the BWEZE skills, which teach them the
+SDK and the CLI. See [MCP and agent skills](/mcp).
+
+## SDK - `@bweze/sms`
+
+```ts
+import { BwezeMessaging } from "@bweze/sms";
+
+const sms = new BwezeMessaging({ apiKey: process.env.BWEZE_API_KEY! });
+await sms.send({ to: "+250788123456", template: "Code {{c}}", data: { c: 1234 } });
+```
+
+Errors throw a typed `BwezeError` carrying the same `code` and `docs` URL as
+the HTTP API.
+
+## Agent-readable docs
+
+- [`/llms.txt`](/llms.txt) - the index, one screen.
+- [`/llms-full.txt`](/llms-full.txt) - everything an agent needs in one file.
+- Every docs page is also markdown: add `.md` to its URL
+  (`/deploy/git.md`), or request it with `Accept: text/markdown`.
+- Machine-readable API spec: `https://api.bweze.com/v1/openapi.json`.
+
+## The approval guard
+
+Set `BWEZE_GUARD=1` and the CLI stops destructive commands (dropping tables,
+deleting projects, rotating keys) until a person approves them on a local
+page. Explain yourself with `--reason`, `--impact` and `--recommendation`. See
+the [CLI](/cli#the-approval-guard).
+
+## Error contract
+
+Every error, everywhere:
+
+```json
+{ "error": { "code": "insufficient_balance", "message": "...", "docs": "https://docs.bweze.com/errors/insufficient_balance" } }
+```
+
+Always branch on `code`; `message` is for humans. Every code is on
+[Error codes](/api/errors). The common ones:
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `missing_api_key` / `invalid_api_key` | 401 | No or bad bearer key |
+| `secret_key_required` | 403 | Endpoint needs `bw_sk_...` |
+| `key_role_denied` | 403 | The token owner's workspace role doesn't allow this action |
+| `token_permission_denied` | 403 | The token was not granted this action ([API tokens](/account/api-tokens)) |
+| `token_resource_denied` | 403 | The project, backend or zone is outside the token's resources |
+| `token_ip_denied` | 403 | The request's address is outside the token's IP filter |
+| `token_expired` / `token_not_yet_valid` | 401 | Outside the token's validity window |
+| `insufficient_balance` | 402 | Top up before retrying |
+| `recipient_opted_out` | 409 | Never retry |
+| `idempotency_key_reuse_mismatch` | 409 | Same key, different content |
+| `message_too_long` | 400 | Over 10 segments |

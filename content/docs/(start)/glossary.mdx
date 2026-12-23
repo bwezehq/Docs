@@ -1,0 +1,100 @@
+---
+title: Glossary
+description: The units on a BWEZE bill and the terms SMS and email DNS use, each checked against its source.
+icon: BookOpen
+---
+
+## Hosting
+
+How [pricing](/account/pricing#how-usage-is-measured) measures apps and backends.
+
+### CPU-hour
+
+One CPU busy for one hour, the unit BWEZE bills app and backend CPU time in.
+
+BWEZE measures CPU in CPU-seconds and prices it per CPU-hour (3,600
+CPU-seconds). Only time the pod actually used counts.
+
+Source: [BWEZE price list (`GET /v1/pricing`)](https://api.bweze.com/v1/pricing)
+
+### GiB-hour
+
+One gibibyte of memory held for one hour, the unit BWEZE bills app and backend
+memory in.
+
+BWEZE measures memory in MiB-hours and prices it per GiB-hour (1,024
+MiB-hours). An app configured with 256 MiB that runs for four hours uses one
+GiB-hour.
+
+Source: [BWEZE price list (`GET /v1/pricing`)](https://api.bweze.com/v1/pricing)
+
+## SMS
+
+How a message's length sets its [price](/sms/messaging#segments-and-billing).
+
+### GSM-7
+
+The SMS default 7-bit alphabet, which fits 160 characters in one segment.
+
+It covers A to Z, digits, common punctuation and some accented letters. Ten
+characters, such as `€` and `{`, come from its extension table and take two
+places each. A character outside the alphabet switches the whole message to
+[UCS-2](#ucs-2).
+
+Source: [3GPP TS 23.038: Alphabets and language-specific information](https://www.3gpp.org/DynaReport/23038.htm)
+
+### Segment
+
+One SMS-sized part of a message, up to 160 [GSM-7](#gsm-7) or 70
+[UCS-2](#ucs-2) characters. Longer messages are split into several, and SMS is
+billed per segment.
+
+A message longer than one segment is sent as several, each with a header that
+lets the phone join them, which leaves 153 GSM-7 or 67 UCS-2 characters per
+part. BWEZE bills each segment a message takes.
+
+Source: [3GPP TS 23.040: Technical realization of the Short Message Service](https://www.3gpp.org/DynaReport/23040.htm)
+
+### UCS-2
+
+The 16-bit encoding an SMS switches to when any character is outside
+[GSM-7](#gsm-7); one segment fits 70 characters.
+
+Emoji and letters such as ê or ç make a message UCS-2. A longer UCS-2 message
+holds 67 characters per segment.
+
+Source: [3GPP TS 23.038: Alphabets and language-specific information](https://www.3gpp.org/DynaReport/23038.htm)
+
+## Email and DNS
+
+The records that get email from your domain delivered. Set them in
+[BWEZE DNS](/domains/dns#email-records-spf-dkim-and-dmarc) or at your current DNS provider.
+
+### SPF
+
+A TXT record at a domain listing the servers allowed to send email for it.
+
+Receivers compare the sending server with the list. A domain has one SPF
+record, and evaluating it may take at most 10 DNS lookups.
+
+Source: [RFC 7208: Sender Policy Framework (SPF)](https://www.rfc-editor.org/rfc/rfc7208)
+
+### DKIM
+
+A signature added to each email, checked against a public key the sending
+domain publishes in DNS.
+
+The key sits in a TXT record under a selector, such as
+`selector1._domainkey.example.rw`, so a domain can publish several keys.
+
+Source: [RFC 6376: DomainKeys Identified Mail (DKIM) Signatures](https://www.rfc-editor.org/rfc/rfc6376)
+
+### DMARC
+
+A TXT record at `_dmarc` saying what receivers should do with email failing
+[SPF](#spf) and [DKIM](#dkim) checks, and where to send reports.
+
+Its policy is `none`, `quarantine` or `reject`. It also requires the domain that
+passed SPF or DKIM to match the one in the From line.
+
+Source: [RFC 7489: Domain-based Message Authentication, Reporting, and Conformance (DMARC)](https://www.rfc-editor.org/rfc/rfc7489)

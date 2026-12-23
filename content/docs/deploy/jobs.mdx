@@ -1,0 +1,183 @@
+---
+title: Jobs and cron
+description: Run a command once on a live release, run one on a schedule as a cron job, or call a URL on a schedule.
+icon: Clock
+---
+
+Three ways to run work that is not a long-running server:
+
+| | Runs | Use it for |
+| --- | --- | --- |
+| [**Job**](#jobs) | A command, once, on a service's live release | Backfills, one-time scripts, data fixes |
+| [**Cron job**](#cron-jobs) | A command, on a schedule, as its own service | Nightly reports, cleanups, syncs |
+| [**Scheduled URL**](#scheduled-urls) | A `GET` to a URL, on a schedule | Poking an endpoint your app already has |
+
+## Jobs
+
+A job runs one command on a service's live release: a new instance with the
+same image and environment variables. It keeps its logs after it ends.
+
+```bash
+# Runs on the live release and prints its output; the CLI exits with the command's code.
+bweze jobs run <serviceId> -- npm run backfill --since 2026-11-01
+
+# Start it and return its ID without waiting.
+bweze jobs run <serviceId> -d --time-limit 2h -- ./scripts/reindex.sh
+
+bweze jobs list <serviceId>
+bweze jobs logs <serviceId> <jobId> --follow
+bweze jobs cancel <serviceId> <jobId>
+```
+
+Or from the service's **Jobs** panel in the dashboard, or the API:
+
+```bash
+curl -X POST https://api.bweze.com/v1/services/SERVICE_ID/jobs \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "command": "npm run backfill", "timeout_seconds": 3600 }'
+```
+
+- A job is stopped at its time limit: one hour unless you set another (one
+  minute to twelve hours, `timeout_seconds` from 60 to 43,200).
+- Up to three jobs run at once per service; a fourth is refused with
+  `429 too_many_jobs`.
+- The service must have a live release (`409 not_deployed` otherwise), and
+  hosting must not be stopped for an empty Deploy wallet (`402 workspace_suspended`).
+- Running or stopping a job needs `terminal:exec`, since it runs a command
+  with the service's secrets; reading runs and logs needs `deployment:read`.
+- `GET /v1/services/{id}/jobs/{jobId}?after=<line id>` returns the run and up
+  to 2,000 log lines after the one you last saw, so you can poll for more.
+
+## Cron jobs
+
+A cron job is a service whose start command runs on a schedule; nothing runs
+between runs. Pick **Cron job** as the type when you deploy, and give it a
+start command, which is what each run executes, and a schedule. A cron job
+needs both: without them it is refused with `command_required` or
+`invalid_cron_schedule`. Change them later from the CLI or the API
+(`start_command`, `cron_schedule` and `cron_timeout_seconds` on
+`PATCH /v1/services/{id}`):
+
+```bash
+bweze services set <serviceId> --start-command "node dist/report.js"
+bweze services set <serviceId> --schedule "0 2 * * *" --time-limit 30m
+```
+
+- The schedule has five fields in **UTC**: `minute hour day-of-month month
+  day-of-week`. `0 2 * * *` is 02:00 UTC (04:00 in Kigali), every day. See
+  [The schedule](#the-schedule).
+- A run is stopped at its time limit: one hour unless you set another, twelve
+  at most (`cron_timeout_seconds` from 60 to 43,200).
+- A run never overlaps the one before it. If one is still going when the next
+  is due, the next is skipped and listed as skipped.
+- `bweze jobs list <serviceId>` shows past runs and the next ones.
+
+### The schedule
+
+A schedule is five fields separated by spaces, always in UTC:
+`minute hour day-of-month month day-of-week`. Each field takes `*` (every
+value), a number, a range (`1-5`), a step (`*/15`, `0-30/10`), or a list of
+those separated by commas (`0,30`). Day of week runs from 0 to 7, and 0 and 7
+are both Sunday; names such as `MON` or `JAN` are not accepted. When neither
+day field is `*`, a day matches if either one does, as in standard cron.
+
+| Schedule | Runs |
+| --- | --- |
+| `0 2 * * *` | 02:00 UTC every day (04:00 in Kigali) |
+| `*/15 * * * *` | Every 15 minutes |
+| `30 7 * * 1` | 07:30 UTC every Monday |
+| `0 6 * * 1-5` | 06:00 UTC, Monday to Friday |
+| `0 0 1 * *` | Midnight UTC on the 1st of every month |
+
+A schedule that is not five fields, or has a value out of range, is refused
+with `invalid_cron_schedule`. [Scheduled URLs](#scheduled-urls) use the same
+format.
+
+## Retries
+
+A job or a cron run can get up to 10 attempts. When an attempt fails (or the
+cluster loses it), it is tried again on the service's live release after
+30 seconds, then 1, 2, 4… minutes, at most 30 minutes apart, until one
+succeeds or the attempts run out. Each attempt is its own run, with its own
+logs, shown as "attempt 2 of 3".
+
+- For a job, choose the attempts next to **Run**, or send `max_attempts`:
+
+  ```bash
+  curl -X POST https://api.bweze.com/v1/services/SERVICE_ID/jobs \
+    -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+    -d '{ "command": "./sync", "max_attempts": 3 }'
+  ```
+
+- For a cron job, set `cron_max_attempts` in its settings. A retry belongs to
+  its run's slot: while it goes, the next slot is skipped like any run still
+  going.
+- A retry waits while the service already has three jobs going, or while
+  hosting is stopped for an empty Deploy wallet.
+- **Stop** on a failed attempt calls its pending retry off.
+- A pre-deploy command never retries: its deploy fails on the first failure.
+
+Commands that retry should be safe to run twice.
+
+## Scheduled URLs
+
+A scheduled URL sends a plain `GET` to a URL on a cron schedule. Add one on
+the project's **Cron jobs** page, or:
+
+```bash
+bweze projects cron create <projectId> -n nightly-report -s "0 6 * * *" -u https://acme.bweze.app/api/report
+bweze projects cron list <projectId>
+bweze projects cron disable <jobId>
+```
+
+In the API, `POST /v1/projects/{id}/cron` takes `name`, `schedule` and
+`target_url`, `PATCH /v1/cron/{id}` turns one on or off with `enabled`, and
+`GET /v1/projects/{id}/cron` lists them with each one's `last_run_at` and
+`last_status` (the HTTP status it got, or the error).
+
+Each call times out after 20 seconds and does not follow redirects. It carries
+no signature, so make the endpoint safe to call by anyone, or check a secret
+in the URL. Calls go out over the internet: the URL is `http` or `https` and
+must resolve to a public address, so a
+[private service](/deploy/services#types) cannot be called this way. For work that
+takes longer than 20 seconds, use a [cron job](#cron-jobs).
+
+## Billing
+
+Jobs, cron runs and pre-deploy commands are billed like the service while
+they run, for their memory and CPU. See [Pricing](/account/pricing).
+
+- Between cron runs nothing runs, so nothing is billed.
+- A run's time limit also caps what a stuck run can cost.
+- A scheduled URL has no meter of its own: the work, and what it costs, is in
+  whatever the URL calls.
+
+### An example: a nightly report
+
+A report that takes 10 minutes a night, on a service at the default size
+(0.5 CPU, 512 MiB) that keeps its 0.5 CPU busy while the report runs. Both
+months below assume the [free allowance](/account/pricing#free-allowance) is unlocked
+and nothing else in the workspace uses it.
+
+As a cron job, for 30 nights:
+
+| | |
+| --- | --- |
+| Memory: 0.5 GiB × 10 minutes × 30 = 2.5 GiB-hours, inside the 50 free | 0 RWF |
+| CPU: 0.5 CPU × 10 minutes × 30 = 2.5 CPU-hours, inside the 5 free | 0 RWF |
+| **Month** | **0 RWF** |
+
+Without the allowance, that month is 125 RWF (2.5 × 20 RWF for memory, 2.5 ×
+30 RWF for CPU).
+
+As a background worker that is up all month (about 730 hours) and idle apart
+from the report, using 2% of a CPU on average:
+
+| | |
+| --- | --- |
+| Memory: 365 GiB-hours - 50 free = 315 × 20 RWF | 6,300 RWF |
+| CPU: 14.6 CPU-hours used - 5 free = 9.6 × 30 RWF | 288 RWF |
+| **Month** | **6,588 RWF** |
+
+A worker's memory is billed for every hour it is up, busy or idle, so work
+that runs now and then costs less as a cron job.

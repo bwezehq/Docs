@@ -1,0 +1,71 @@
+---
+title: What is BWEZE?
+description: One workspace and one API for app hosting, Postgres backends, SMS and domains.
+icon: House
+---
+
+BWEZE runs the parts of a production app that are usually painful to wire up
+from Rwanda: push-to-deploy hosting on `bweze.app`, hosted Postgres backends,
+an SMS API for Rwandan numbers, and domains with DNS and SSL. They share one
+workspace and one API that the dashboard, the CLI and your agents all use, and
+each is paid from its own prepaid wallet.
+
+## Products
+
+<Cards>
+  <Card icon={<GitBranch />} title="BWEZE Deploy" href="/deploy" description="Web services, workers, cron jobs and functions from Git, with Postgres backends." />
+  <Card icon={<MessageSquare />} title="BWEZE SMS" href="/sms" description="SMS, WhatsApp, one-time codes, USSD and voice, billed per message." />
+  <Card icon={<Globe />} title="BWEZE Domains" href="/domains" description="Buy a domain in your name or connect yours, and manage its DNS." />
+</Cards>
+
+## Start with a quickstart
+
+<Cards>
+  <Card icon={<Rocket />} title="Deploy an app" href="/deploy/quickstart" description="From a template to a live to-do app with its own database." />
+  <Card icon={<KeyRound />} title="Send a one-time code" href="/sms/quickstart" description="Phone verification over SMS in under 10 minutes." />
+  <Card icon={<Globe />} title="Get a domain" href="/domains/quickstart" description="Search, buy in your name, and add a DNS record." />
+</Cards>
+
+## How it fits together
+
+- **Workspace.** Your team's account: its members and their roles, its API
+  tokens, its wallets. Everything below belongs to one workspace, and one
+  workspace never sees another's code, data or bills. See
+  [Workspaces](/account/workspaces).
+- **Project.** What you deploy and manage: a `frontend` project runs your
+  code from a Git repo; a `backend` project is a Postgres stack. Domains,
+  services, firewall rules and analytics belong to a project. See
+  [Projects](/deploy/projects).
+- **Service.** One thing a project runs from its repo: a web service, a
+  private service, a background worker or a cron job. See
+  [Services](/deploy/services).
+- **Plan and wallets.** Deploy, SMS and Domains are billed separately,
+  each from its own prepaid wallet in RWF (or one merged wallet), topped up by
+  mobile money or card. Deploy is on Free, Hobby or Pro: a paid plan's
+  monthly minimum comes back as usage credit that hosting spends first. SMS
+  and Domains never spend credit. When a wallet is empty, spending stops
+  instead of running up a bill. See [Billing](/account/billing).
+- **Token.** How the CLI, CI and your servers act on the workspace, with only
+  the permissions and resources you grant. See
+  [API tokens](/account/api-tokens).
+
+## Build on it
+
+<Cards>
+  <Card icon={<SquareTerminal />} title="CLI" href="/cli" description="Install bweze, sign in with a token, run any of it from a terminal." />
+  <Card icon={<Braces />} title="API reference" href="/api" description="Every /v1 endpoint and the permission it needs." />
+  <Card icon={<Bot />} title="Building with agents" href="/agents" description="llms.txt, markdown pages, and an error contract made to branch on." />
+  <Card icon={<Wallet />} title="Account and billing" href="/account" description="Workspaces, API tokens, wallets, plans and prices." />
+</Cards>
+
+## Principles
+
+- **Agent-readable.** Every error carries a machine-readable `code` and a
+  `docs` link. The docs are one file for a context window at
+  [/llms-full.txt](/llms-full.txt), and any page is markdown with `.md` on
+  its URL.
+- **Prepaid, never surprising.** Everything spends from a wallet you top up.
+  An empty wallet blocks new spending. Only running hosting can go below zero,
+  and it stops after a 24-hour grace instead of running up a bill.
+- **Retries are safe.** Sends take an idempotency key, so a retried request
+  never sends or charges twice.

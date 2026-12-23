@@ -1,0 +1,80 @@
+---
+title: BWEZE as a registrar (EPP)
+description: How BWEZE registers .rw domains with the registry itself over EPP, what each step maps to, and what happens today.
+icon: Landmark
+---
+
+Most platforms resell domains through a third-party registrar's HTTP API. BWEZE
+is built to go one level deeper for `.rw`: to speak **EPP**, the Extensible
+Provisioning Protocol, directly to the registry, as an accredited registrar.
+That connection is not on yet ([What happens today](#what-happens-today)); this
+page explains how it works.
+
+## What EPP is
+
+EPP is the standard registry protocol (RFC 5730, with object mappings for
+[domains 5731], [contacts 5733], and [hosts/nameservers 5732]) carried over a
+TLS-secured TCP transport (RFC 5734). A registrar opens a session, logs in with
+its credentials, and exchanges XML commands - `check`, `info`, `create`,
+`update`, `renew`, `transfer`, `delete` - against the registry's objects. Each
+message is length-prefixed on the wire; every command gets a result code, where
+anything `>= 2000` is an error.
+
+BWEZE ships its own EPP client, in the BWEZE Domains service, so there's no
+third-party dependency between that service and the registry.
+
+## Which registries
+
+| Registry | TLDs | Transport | Status |
+| --- | --- | --- | --- |
+| RICTA | `.rw`, `.co.rw`, `.org.rw`, … | EPP over TLS | **first target** |
+| others | `.com`, `.app`, `.io`, … | reseller API | via provider adapter |
+
+Non-`.rw` TLDs still register through a provider adapter - EPP is the direct
+path we use where BWEZE is (or is becoming) the accredited registrar.
+
+## The domain lifecycle
+
+You never write EPP XML yourself. You use the same dashboard, API and CLI as
+for any other domain (see [Buy a domain](/domains/register)); BWEZE translates to
+EPP for `.rw`.
+
+- **check** - availability. `GET /v1/domains/search` (or the `.rw`-specific
+  `GET /v1/domains/rw/{name}`) maps to EPP `domain:check` when the registry is
+  configured, falling back to RDAP otherwise.
+- **create** - `POST /v1/projects/{id}/register-domain` maps to EPP
+  `domain:create`. BWEZE first ensures the **contacts** exist - the buyer as
+  registrant and admin contact, BWEZE as tech contact (it runs the
+  nameservers) - and the BWEZE **nameserver** host objects, then creates the
+  domain in the buyer's name, delegated to those nameservers. Each set of owner
+  details gets its own registry contact.
+- **renew** - `domain:renew` from the current expiry.
+- **transfer** - `domain:transfer` (request / query / approve / reject /
+  cancel) using the domain's authInfo.
+- **delete** - `domain:delete`.
+
+Every `.rw` domain BWEZE registers is delegated to BWEZE's own authoritative
+nameservers:
+
+```
+ns1.bweze.com
+ns2.bweze.com
+```
+
+Because BWEZE controls that DNS (PowerDNS), a domain you buy is connected to your
+project and routed automatically - no manual DNS step.
+
+## What happens today
+
+BWEZE is not an accredited `.rw` registrar yet, so its direct connection to the
+registry is off. Until it is on:
+
+- `.rw` availability comes from the registry's public lookup service (RDAP).
+- A purchase is recorded as `requested`, and BWEZE completes it by hand. You pay
+  up front either way, and a registration that the registry refuses, or that
+  BWEZE cannot complete, is refunded in full.
+- `ns1.bweze.com` and `ns2.bweze.com` do not answer on the public internet yet
+  (see [DNS](/domains/dns)).
+
+Nothing changes in the API when the connection goes live: the same calls take
+less time.

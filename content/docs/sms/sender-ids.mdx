@@ -1,0 +1,279 @@
+---
+title: Sender IDs
+description: Send SMS from your brand's name instead of a number. BWEZE files the request with RURA, MTN and Airtel for you, for free.
+icon: IdCard
+---
+
+A sender ID is the name your SMS come from, such as `KIGALILABS`, in place
+of a number. In Rwanda each one needs RURA's Sender ID Whitelisting
+Authorization, then MTN and Airtel each register it. BWEZE files all of it as
+your agent: you request the name, upload three documents and submit. The
+request is free, and RURA's review takes about 5 working days.
+
+Until a sender ID is approved, your SMS go out from BWEZE's shared sender.
+
+## The name
+
+| Rule | What it takes |
+| --- | --- |
+| Length | 3 to 11 characters |
+| Characters | Letters, digits and spaces, with at least one letter (all digits would read as a phone number) |
+| Matches your company | MTN registers a name only if it matches the company name on your RDB certificate. `KIGALILABS` for Kigali Labs Ltd is fine; an unrelated brand is refused |
+| Per workspace | Up to 20, each name once |
+
+## Request one
+
+In the BWEZE dashboard, open **SMS › Sender IDs** and choose **Request a sender
+ID**. Owners, admins and developers can request one. Or call the API with a
+secret token that has `message:send`:
+
+```bash
+curl https://api.bweze.com/v1/messages/sender-ids \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"name":"KIGALILABS","companyName":"Kigali Labs Ltd","registrationNumber":"108765432","useCase":"transactional","sampleMessage":"Your order KL-1042 is ready for pickup."}'
+```
+
+| Field | What it is |
+| --- | --- |
+| `name` | The sender ID ([rules](#the-name)) |
+| `companyName` | Your company's name as written on its RDB certificate |
+| `registrationNumber` | The company code on the RDB certificate. Optional |
+| `useCase` | `transactional` (default), `marketing`, `otp` or `mixed` |
+| `sampleMessage` | A message you will send from it. Optional, and it helps the review |
+| `isDefault` | `true` to make it the [default](#the-default-sender-id). Your first sender ID is the default anyway |
+| `contactName`, `contactTitle`, `contactEmail`, `contactPhone` | Who signs the letters. Optional |
+| `monthlyVolume` | About how many SMS it will send a month, for the request to RURA. Optional |
+
+Answers `201` with the [sender ID](#the-sender-id-object), at `draft`.
+
+## Documents
+
+A request needs three documents before you can submit it:
+
+| `kind` | What it is |
+| --- | --- |
+| `rdb_certificate` | Your company's certificate of registration from RDB |
+| `request_letter` | Your company's request to RURA for the sender ID. BWEZE writes it |
+| `authorization_letter` | Your authorization for BWEZE to file the request for you. BWEZE writes it |
+
+Download both letters from the sender ID's page in the BWEZE dashboard, or from
+`GET .../request-letter` and `GET .../authorization-letter` (PDFs). Print
+them, sign and stamp them, then upload a scan or a photo. The contact and
+volume fields fill the letters in; whatever you left out prints as a gap to
+fill in by hand.
+
+Upload each file as JSON with its content in base64, or as
+`multipart/form-data` with `file` and `kind`. PDF, PNG or JPEG, up to 5 MB,
+and up to 10 documents per sender ID (`id_document` and `other` are there for
+anything the review asks for).
+
+```bash
+curl https://api.bweze.com/v1/messages/sender-ids/SENDER_ID/documents \
+  -H "authorization: Bearer bw_sk_..." \
+  -F kind=rdb_certificate \
+  -F file=@rdb-certificate.pdf
+```
+
+You can add documents whenever no authority is reviewing the request. If one
+network refuses it (say MTN wants the letter stamped), upload the corrected
+letter and submit again: it goes back to that network only. You can delete a
+document only before any authority has reviewed or approved the request, so an
+approval keeps the papers it was given. Otherwise the answer is
+`409 sender_id_locked`.
+
+## Submit
+
+```bash
+curl -X POST https://api.bweze.com/v1/messages/sender-ids/SENDER_ID/submit \
+  -H "authorization: Bearer bw_sk_..."
+```
+
+With a document missing, the answer is `409 documents_missing` and its
+`missing` lists the kinds still needed:
+
+```json
+{ "error": { "code": "documents_missing", "message": "Upload these first: request_letter.", "missing": ["request_letter"] } }
+```
+
+## Review
+
+BWEZE files your request with RURA. Once RURA authorizes it, MTN and Airtel
+each register it. Each authority's answer shows on the sender ID, with a note
+when it refuses, so you know what to change:
+
+| Status | For one authority |
+| --- | --- |
+| `draft` | Not submitted yet |
+| `submitted` | Under review |
+| `approved` | Approved |
+| `rejected` | Refused; `note` says why. Fix it and submit again |
+
+The sender ID's own `status` sums them up: `draft`, `pending` (something is
+under review), `approved` (all three), `partially_approved` (RURA and one
+network: it already sends on that network), or `rejected`. `networks` says
+where it sends today:
+
+```json
+{ "networks": { "mtn": false, "airtel": true } }
+```
+
+A refused sender ID can be submitted again: only the authorities that refused
+it (or never saw it) review it again. Each change in review is also a
+`sender_id.status` event on your [webhooks](/sms/webhooks).
+
+## The default sender ID
+
+An SMS sent without `from` goes out from your default sender ID. Your first
+sender ID is the default; pick another under **SMS › Sender IDs** or with
+`POST .../default`. To send from another of your sender IDs, name it in
+[`from`](/sms/messaging#send---post-v1messages):
+
+```json
+{ "to": "+250788123456", "from": "KLSHOP", "body": "Your order is ready." }
+```
+
+## Sending from it
+
+Today BWEZE does not check sender IDs on sending: any `from` goes out as asked.
+Once BWEZE sends through MTN and Airtel directly, it will:
+
+- `from` must be one of your sender IDs approved on the recipient's network (or
+  one of your [long codes](/sms/inbound-numbers)), or the send fails with
+  `422 sender_id_not_approved`.
+- With no `from`, a default that is not yet approved on that network falls back
+  to BWEZE's shared sender instead of failing.
+- [Verify](/sms/verify) codes never fail on a sender ID: one that is not approved
+  is replaced by the shared sender.
+
+The **SMS › Sender IDs** page says when the check is on. Request yours now so
+it is approved before then.
+
+## A webhook per sender ID
+
+Give a sender ID its own webhook, and delivery reports (`message.status`) for
+SMS sent from it, plus its `sender_id.status` events, also go there, signed
+like your [workspace webhooks](/sms/webhooks#check-the-signature). Add up
+to 10 headers of your own, such as an API key; their values are never shown
+back.
+
+```bash
+curl -X PUT https://api.bweze.com/v1/messages/sender-ids/SENDER_ID/webhook \
+  -H "authorization: Bearer bw_sk_..." \
+  -H "content-type: application/json" \
+  -d '{"url":"https://example.rw/webhooks/sms","headers":{"x-api-key":"..."}}'
+```
+
+```json
+{ "webhook": { "url": "https://example.rw/webhooks/sms", "headers": { "x-api-key": "••••" } }, "secret": "whsec_..." }
+```
+
+The `secret` signs its deliveries and is shown only in this answer. Every save
+makes a new one, so update your server each time. `DELETE .../webhook`
+removes it.
+
+## API
+
+Every path is under `https://api.bweze.com/v1/messages`. Reads need
+`message:read`; everything else needs `message:send`.
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/sender-ids` | Your sender IDs, and `enforced`: whether sends are [checked](#sending-from-it) |
+| `POST` | `/sender-ids` | [Request one](#request-one) |
+| `GET` | `/sender-ids/{id}` | One sender ID |
+| `DELETE` | `/sender-ids/{id}` | Delete it, with its documents and webhook |
+| `POST` | `/sender-ids/{id}/default` | Make it the default |
+| `POST` | `/sender-ids/{id}/documents` | Upload a [document](#documents) |
+| `GET` | `/sender-ids/{id}/documents/{documentId}` | Download one |
+| `DELETE` | `/sender-ids/{id}/documents/{documentId}` | Delete one, before any authority has reviewed the request |
+| `GET` | `/sender-ids/{id}/request-letter` | The request to RURA, as a PDF to sign |
+| `GET` | `/sender-ids/{id}/authorization-letter` | The authorization for BWEZE, as a PDF to sign |
+| `POST` | `/sender-ids/{id}/submit` | [Submit](#submit) it for review |
+| `PUT` | `/sender-ids/{id}/webhook` | Set its [webhook](#a-webhook-per-sender-id) |
+| `DELETE` | `/sender-ids/{id}/webhook` | Remove its webhook |
+
+### The sender ID object
+
+```json
+{
+  "id": "...",
+  "name": "KIGALILABS",
+  "isDefault": true,
+  "status": "partially_approved",
+  "networks": { "mtn": false, "airtel": true },
+  "authorities": {
+    "rura": { "status": "approved", "note": null, "updatedAt": "2026-12-04T10:00:00.000Z" },
+    "mtn": { "status": "rejected", "note": "The name must match the company on the RDB certificate.", "updatedAt": "2026-12-07T09:30:00.000Z" },
+    "airtel": { "status": "approved", "note": null, "updatedAt": "2026-12-06T15:12:00.000Z" }
+  },
+  "companyName": "Kigali Labs Ltd",
+  "registrationNumber": "108765432",
+  "useCase": "transactional",
+  "sampleMessage": "Your order KL-1042 is ready for pickup.",
+  "contact": { "name": "Ada Uwase", "title": "Managing Director", "email": "ada@kigalilabs.rw", "phone": null },
+  "monthlyVolume": 20000,
+  "documents": [
+    { "id": "...", "kind": "rdb_certificate", "filename": "rdb-certificate.pdf", "contentType": "application/pdf", "size": 182311, "createdAt": "2026-11-28T08:00:00.000Z" }
+  ],
+  "webhook": null,
+  "submittedAt": "2026-11-28T08:05:00.000Z",
+  "createdAt": "2026-11-28T07:58:00.000Z",
+  "updatedAt": "2026-12-07T09:30:00.000Z"
+}
+```
+
+### SDK
+
+With [`@bweze/sms`](https://www.npmjs.com/package/@bweze/sms) (from its next
+release):
+
+```ts
+import { readFile, writeFile } from "node:fs/promises";
+import { BwezeMessaging } from "@bweze/sms";
+
+const sms = new BwezeMessaging({ apiKey: process.env.BWEZE_API_KEY! });
+
+const senderId = await sms.senderIds.create({
+  name: "KIGALILABS",
+  companyName: "Kigali Labs Ltd",
+  useCase: "transactional",
+  contactName: "Ada Uwase",
+  monthlyVolume: 20000,
+});
+
+// The two letters to print, sign and stamp.
+await writeFile("request-letter.pdf", await sms.senderIds.requestLetter(senderId.id));
+await writeFile("authorization-letter.pdf", await sms.senderIds.authorizationLetter(senderId.id));
+
+for (const [kind, filename] of [
+  ["rdb_certificate", "rdb-certificate.pdf"],
+  ["request_letter", "request-letter-signed.pdf"],
+  ["authorization_letter", "authorization-letter-signed.pdf"],
+] as const) {
+  await sms.senderIds.uploadDocument(senderId.id, { kind, filename, content: await readFile(filename) });
+}
+await sms.senderIds.submit(senderId.id);
+
+const { secret } = await sms.senderIds.setWebhook(senderId.id, { url: "https://example.rw/webhooks/sms" });
+```
+
+`list`, `get`, `remove`, `setDefault`, `downloadDocument`, `removeDocument`
+and `removeWebhook` cover the rest of the table above.
+
+## Errors
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `invalid_sender_id` | 400 | The name, `companyName`, `useCase`, `contactEmail` or `monthlyVolume` is not valid; `message` says which |
+| `invalid_document` | 400 | No file, or `kind` is not one of the kinds above |
+| `sender_id_not_found` | 404 | No sender ID with that `id` in this workspace |
+| `document_not_found` | 404 | No document with that `id` on it |
+| `sender_id_taken` | 409 | The workspace already has that name |
+| `too_many_sender_ids` | 409 | The workspace has 20 already |
+| `too_many_documents` | 409 | The sender ID has 10 documents already |
+| `sender_id_locked` | 409 | An authority is reviewing the request (no uploads), or has reviewed it (no deletes) |
+| `documents_missing` | 409 | Submit needs the documents in `missing` |
+| `document_too_large` | 413 | Larger than 5 MB |
+| `unsupported_document` | 415 | Not a PDF, PNG or JPEG |
+| `sender_id_not_approved` | 422 | On a send, once [checked](#sending-from-it): `from` is not approved on that network |

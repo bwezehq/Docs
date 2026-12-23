@@ -1,0 +1,143 @@
+---
+title: Projects
+description: A project is a typed deploy unit - a frontend web app or a backend data stack.
+icon: FolderKanban
+---
+
+A **project** is the unit you deploy and manage on BWEZE. Every project has a
+type:
+
+- **`frontend`** - a web app / site deploy (push from git, live on `*.bweze.app`
+  with SSL).
+- **`backend`** - a data stack: Postgres with auth, storage, realtime, and
+  pgvector.
+
+You choose the type when you create the project. Domains, deployments, and other
+resources belong to a project.
+
+## List projects - `GET /v1/projects`
+
+```bash
+curl https://api.bweze.com/v1/projects \
+  -H "authorization: Bearer bw_sk_..."
+```
+
+```json
+{
+  "projects": [
+    { "id": "…", "name": "acme-web", "type": "frontend", "app": { "…": "…" }, "backend": null }
+  ]
+}
+```
+
+## Create a project - `POST /v1/projects`
+
+```bash
+curl -X POST https://api.bweze.com/v1/projects \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "name": "acme-web", "type": "frontend" }'
+```
+
+`type` must be `"frontend"` or `"backend"`.
+
+## Delete a project
+
+Open the project in the BWEZE dashboard and use **Delete project** in the **Danger
+zone** at the bottom of its overview, then type the project's name to confirm.
+Deleting a project frees its place in your plan's project limit.
+
+Only an empty project can be deleted, so deleting never stops something that
+is still running. Until then the Danger zone lists what is left and where to
+remove it:
+
+| Still in the project | Remove it from |
+| --- | --- |
+| Its backend | **Delete backend**, in the same Danger zone |
+| Its deployment | **Remove deployment**, in the same Danger zone |
+| A backend used for preview databases | **Preview databases** on the overview: stop using it |
+| Functions | **Functions** on the overview |
+| Datastores | **Datastores** on the overview |
+| Custom domains | The project's **Domains** page |
+| Cron jobs | The project's **Cron jobs** page |
+
+A backend you have already deleted does not count: it is off the network and
+waits for its final backup, then its data is purged. The project's firewall
+rules, analytics and blueprint run history are deleted with it. Owners and
+admins can delete projects; developers and members cannot. The delete is
+recorded in the workspace's audit log; a deleted project cannot be restored.
+
+## Terminal - `POST /v1/projects/:id/exec`
+
+Run a one-shot command inside the project's running container (the same shell
+the dashboard Terminal uses). Deploy the project at least once first - there
+must be a running container.
+
+```bash
+curl -X POST https://api.bweze.com/v1/projects/{id}/exec \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "command": "ls -la /app" }'
+```
+
+```json
+{ "output": "total 24\ndrwxr-xr-x ...", "truncated": false }
+```
+
+- **Body**: `{ "command": string }` (trimmed; max 8192 chars).
+- **Response**: `{ "output": string, "truncated": boolean }`. Output is capped at
+  256KB; if the command prints more, `output` ends with `... [output truncated]`
+  and `truncated` is `true`.
+- **Auth**: **secret key only** (`bw_sk_...`) with the `terminal:exec`
+  permission - available to `owner`, `admin`, and `developer` roles.
+  Publishable keys (`bw_pk_...`) are rejected because exec is a write action.
+- **Timeout**: 30s. A longer-running command returns a `504` and is aborted.
+- **`409 no_container`**: the project has no running container yet - deploy it first.
+- **`403 disabled`**: BWEZE has turned Terminal commands off for everyone.
+
+## Analytics - `GET /v1/projects/:id/analytics`
+
+Page views, unique visitors, the top 10 paths and views per day, for the last
+`?days=` days (1-90, default 30). Collection is opt-in: add the beacon to your
+pages.
+
+```html
+<script defer data-p="PROJECT_ID" src="https://api.bweze.com/bweze-analytics.js"></script>
+```
+
+It sets no cookies and stores no IP address or user agent: a visitor is a
+salted hash that changes every day. The project's **Analytics** page in the BWEZE
+dashboard shows the same numbers and the snippet with your project's id.
+
+## CLI
+
+```bash
+bweze projects create acme-web -t frontend
+bweze projects domains connect <projectId> app.example.com
+```
+
+## From code
+
+The same calls with `fetch` (Node 18+, Deno, Bun, or any runtime with `fetch`):
+
+```ts
+const api = (path: string, init: RequestInit = {}) =>
+  fetch(`https://api.bweze.com${path}`, {
+    ...init,
+    headers: {
+      authorization: `Bearer ${process.env.BWEZE_API_KEY}`,
+      "content-type": "application/json",
+      ...init.headers,
+    },
+  }).then((r) => r.json());
+
+await api("/v1/projects", {
+  method: "POST",
+  body: JSON.stringify({ name: "acme-web", type: "frontend" }),
+});
+const { projects } = await api("/v1/projects");
+
+// Run a command in the project's container:
+const { output, truncated } = await api("/v1/projects/<project-id>/exec", {
+  method: "POST",
+  body: JSON.stringify({ command: "ls -la /app" }),
+});
+```

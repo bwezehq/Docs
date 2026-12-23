@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "services": {
+      "default": [],
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z]([a-z0-9-]{0,22}[a-z0-9])?$"
+          },
+          "kind": {
+            "default": "web",
+            "type": "string",
+            "enum": [
+              "web",
+              "private",
+              "worker",
+              "cron"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "start": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "preDeploy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "schedule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "timeLimitSeconds": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 43200
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "sleepAfterMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1440
+          },
+          "envGroups": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z]([a-z0-9-]{0,22}[a-z0-9])?$"
+            }
+          },
+          "env": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 32768
+            }
+          },
+          "datastores": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[a-z]([a-z0-9-]{0,22}[a-z0-9])?$"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "pattern": "^[a-z]([a-z0-9-]{0,22}[a-z0-9])?$"
+                    },
+                    "env": {
+                      "type": "string",
+                      "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "datastores": {
+      "default": [],
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z]([a-z0-9-]{0,22}[a-z0-9])?$"
+          },
+          "engine": {
+            "default": "valkey",
+            "type": "string",
+            "const": "valkey"
+          },
+          "memoryMi": {
+            "type": "integer",
+            "minimum": 64,
+            "maximum": 2048
+          },
+          "storageGi": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "envGroups": {
+      "default": {},
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z]([a-z0-9-]{0,22}[a-z0-9])?$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string",
+          "pattern": "^[A-Z_][A-Z0-9_]{0,63}$"
+        },
+        "additionalProperties": {
+          "type": "string",
+          "maxLength": 32768
+        }
+      }
+    },
+    "domains": {
+      "default": [],
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 253
+      }
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "additionalProperties": false,
+  "$id": "https://docs.bweze.com/schemas/bweze.json",
+  "title": "BWEZE blueprint (bweze.json)"
+}

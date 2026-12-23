@@ -1,0 +1,86 @@
+---
+title: Verb and object, in sentence case
+description: One sentence - what the reader can do after this page, and with what. It is also the search result and the social card.
+icon: LucideIconName
+---
+
+{/*
+  Template for a guide or a quickstart (STYLE.md). Copy it to
+  content/docs/<product>/<slug>.mdx, add the slug to that folder's meta.json,
+  and delete these comments and the sections you do not need.
+*/}
+
+One or two sentences: what you'll have at the end. Link the
+[overview](/deploy) of the product when the reader may have come from a search.
+
+## Before you start
+
+- What they need first: an account, a [wallet with money](/account/billing#top-up),
+  a version ([Node.js](https://nodejs.org) 22.22 or later).
+- The [API token](/account/api-tokens) permission, by name: `deployment:create`.
+- What it costs, when it costs something.
+
+## Do the thing
+
+{/* Steps only for things done in order. One action each, the result last. */}
+
+<Steps>
+<Step>
+
+### Install the CLI
+
+{/* An `npm` block turns into tabs for npm, pnpm, yarn and bun. */}
+
+```npm
+npm install -g bweze
+```
+
+</Step>
+<Step>
+
+### Do the next thing
+
+In the BWEZE dashboard, open **[Deployments](dashboard:/dashboard/deploy)** and
+choose **Import**.
+
+{/* Several languages: one tab group, the same value kept across the site. */}
+
+<Tabs groupId="language" items={['curl', 'Node.js']} persist>
+<Tab value="curl">
+
+```bash
+curl https://api.bweze.com/v1/me -H "authorization: Bearer $BWEZE_API_KEY"
+```
+
+</Tab>
+<Tab value="Node.js">
+
+```js
+const res = await fetch('https://api.bweze.com/v1/me', {
+  headers: { authorization: `Bearer ${process.env.BWEZE_API_KEY}` },
+});
+```
+
+</Tab>
+</Tabs>
+
+Say what they see when it worked.
+
+</Step>
+</Steps>
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| `insufficient_balance` | [Top up](/account/billing#top-up) the wallet |
+
+Every code is on [Error codes](/api/errors).
+
+## Clean up
+
+Only when the page made something that costs money.
+
+## Next
+
+- [The next page they need](/deploy/git): why they would go there.

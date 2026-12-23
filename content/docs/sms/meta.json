@@ -1,0 +1,30 @@
+{
+  "title": "SMS",
+  "description": "Messages, codes, USSD and voice",
+  "icon": "MessageSquare",
+  "root": true,
+  "pages": [
+    "index",
+    "quickstart",
+    "---Guides---",
+    "messaging",
+    "contacts",
+    "bulk",
+    "campaigns",
+    "verify",
+    "conversations",
+    "ussd",
+    "webhooks",
+    "---Concepts---",
+    "sender-ids",
+    "inbound-numbers",
+    "---Reference---",
+    "voice-ai",
+    "[Braces][API reference](/api#sms)",
+    "[SquareTerminal][CLI](/cli#sms)",
+    "[Tag][Pricing](/account/pricing#sms-bundles)",
+    "---Migrate and troubleshoot---",
+    "migrate-pindo",
+    "[TriangleAlert][Error codes](/api/errors#messaging)"
+  ]
+}

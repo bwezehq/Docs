@@ -1,0 +1,9 @@
+extends: existence
+message: "Write dashboard:/... or deploy-site:/... (lib/shared.ts), not '%s': these addresses will change."
+level: error
+scope: raw
+nonword: true
+tokens:
+  - 'https://platform\.bweze\.com'
+  - 'https://app\.bweze\.com'
+  - 'https://deploy\.bweze\.com'

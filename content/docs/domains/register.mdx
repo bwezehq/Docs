@@ -1,0 +1,284 @@
+---
+title: Buy a domain
+description: Search for a name, see its yearly price, register it in your name, and renew it - from the dashboard, the CLI, the SDK or the API.
+icon: ShoppingCart
+---
+
+Search for a name, buy it from your workspace's Domains wallet, and BWEZE
+registers it in your name. A domain you buy can be for a project or for the
+workspace alone. To move one you already own, [transfer it in](/domains/transfer),
+or keep it at your registrar and [connect it](/domains/connect).
+
+From code, use the [`@bweze/domains`](https://www.npmjs.com/package/@bweze/domains)
+package; from a terminal or an agent, `bweze domains` ([CLI](/cli#domains)). Both
+map one to one onto the routes below.
+
+```ts
+import { BwezeDomains } from "@bweze/domains";
+
+const domains = new BwezeDomains({ apiKey: process.env.BWEZE_API_KEY! });
+const { results } = await domains.search("mycompany");
+const { registration } = await domains.registrations.create({ domain: "mycompany.rw", years: 1 });
+await domains.dns.records.set("mycompany.rw", { type: "A", records: ["203.0.113.10"] });
+```
+
+## Search availability + price - `GET /v1/domains/search`
+
+Pass a bare name (checked across `.com`, `.app`, `.dev`, `.io`, `.co`, `.xyz`,
+`.rw`) or a full domain:
+
+```bash
+curl "https://api.bweze.com/v1/domains/search?q=mycompany" \
+  -H "authorization: Bearer bw_sk_..."
+```
+
+```json
+{ "results": [ { "domain": "mycompany.com", "available": true, "priceMinor": 18000, "currency": "RWF" } ] }
+```
+
+`priceMinor` is the price of the first year in RWF. It is `null` when BWEZE
+does not sell that domain: BWEZE sells one name under a suffix below
+(`mycompany.com`, `mycompany.co.rw`), not subdomains.
+
+CLI: `bweze projects domains search mycompany`.
+
+## Check a .rw domain - `GET /v1/domains/rw/{name}`
+
+```bash
+curl https://api.bweze.com/v1/domains/rw/mycompany \
+  -H "authorization: Bearer bw_pk_..."
+```
+
+Publishable keys (`bw_pk_...`) are accepted - this endpoint is safe to call
+from clients.
+
+Returns:
+
+```json
+{ "domain": "mycompany.rw", "available": true }
+```
+
+`available` is `true`, `false`, or `null`. **`null` means the registry was
+unreachable - treat it as unknown, not as available.**
+
+CLI: `bweze domains check mycompany`, with the token in `BWEZE_API_KEY`
+([CLI](/cli)).
+
+## Prices
+
+RWF for one year, taken from your workspace's Domains wallet when you buy:
+
+| Suffix | Price | Suffix | Price |
+|---|---|---|---|
+| `.com` | 18,000 | `.xyz` | 4,500 |
+| `.net` | 21,000 | `.site` | 7,500 |
+| `.org` | 18,000 | `.online` | 7,500 |
+| `.app` | 21,000 | `.store` | 9,000 |
+| `.dev` | 21,000 | `.tech` | 9,000 |
+| `.io` | 58,500 | `.cloud` | 18,000 |
+| `.co` | 42,000 | `.rw` | 30,000 |
+| `.ai` | 105,000 | `.co.rw` | 18,000 |
+| | | `.org.rw` | 18,000 |
+
+These are part of the published price list, `GET /v1/pricing`, which is the
+authority: a price only goes up with 30 days' notice.
+
+## Buy a domain - `POST /v1/projects/{id}/register-domain`
+
+Registers a domain and attaches it to the project. Search first to see the
+price. To buy one without a project, `POST /v1/registrations` takes the same
+body, plus an optional `projectId`. Both answer with
+`{ "registration": ... }`.
+
+Workspace owners and admins can buy domains; developers and members cannot
+([Workspaces](/account/workspaces#roles)). An API token needs `dns:create`.
+
+`years` is how long to register it for, a whole number from 1 to 10 (1 when
+left out). The price is a year's price times `years`. WHOIS privacy is on
+unless you send `"privacy": false` ([WHOIS privacy](#whois-privacy)).
+
+**It spends money.** The price leaves your workspace's Domains wallet when you
+buy, as a `product_charge` named after the domain and its years in your
+transactions:
+
+- The registration is `registered` when the registrar accepts it at once.
+- It is `requested` while BWEZE registers it by hand (for most suffixes no
+  registrar is connected yet). It is already paid for.
+- It is `failed` when the domain cannot be registered. The full price goes
+  back to the Domains wallet (a `product_refund`), and `refunded` is `true`.
+- It is `expired` 30 days after its expiry date if it was not renewed
+  ([Renew a domain](#renew-a-domain---post-v1registrationsidrenew)).
+
+Domains are paid from the Domains wallet alone, never from a plan's usage
+credit ([Billing](/account/billing#plans-and-usage-credit)). `.rw`, `.co.rw` and
+`.org.rw` purchases are `requested` and completed by hand until BWEZE's direct
+connection to the `.rw` registry is on
+([BWEZE as a registrar](/domains/registrar#what-happens-today)).
+
+Once a domain is `registered`, BWEZE creates its zone on its own nameservers
+and connects it to the project: it needs none of the records under
+[Connect a domain you own](/domains/connect#connect-a-domain-you-own---post-v1projectsiddomains).
+Those nameservers do not answer on the public internet yet; see the notice on
+[DNS](/domains/dns).
+
+A purchase is refused, and nothing is charged, when:
+
+- your available balance cannot cover the price: `402 insufficient_balance`,
+  whose `message` gives the price and the balance. Your available balance is what the
+  Domains wallet holds (with merged wallets, minus what the other products
+  still owe: usage not yet settled and SMS sends in progress). Top up first;
+  retrying without a top-up keeps failing. Only workspace owners can
+  [top up](/account/billing#top-up);
+- the domain is already registered (`409 domain_taken`), or already being
+  bought through BWEZE (`409 domain_unavailable`), so a retried request never
+  pays twice;
+- BWEZE does not sell it (`400 domain_not_sold`);
+- `years` is not a whole number from 1 to 10 (`400 invalid_years`);
+- the workspace's plan has no room for another custom domain
+  (`403 plan_limit`): a domain bought for a project counts toward the plan's
+  custom domains ([Pricing](/account/pricing#plans)). Buy it without a project
+  instead, or upgrade;
+- the price changed while you were buying (`409 price_changed`). Search again
+  for the current price;
+- BWEZE billing cannot be reached just now (`503 purchases_paused`). Search,
+  DNS and your domains keep working; try again in a few minutes. If that
+  attempt was charged after all, the money goes back to the Domains wallet on
+  its own.
+
+The domain is registered in **your** name: `registrant` is its owner on record
+(the registrant and admin contact at the registry), not BWEZE. The registry
+keeps these details. Who can see them in WHOIS lookups depends on the suffix:
+for `.rw`, `.co.rw` and `.org.rw`, the registry (RICTA) hides the name,
+address, phone and email of every registrant, so they never show. For the
+others, [WHOIS privacy](#whois-privacy) decides.
+
+```bash
+curl -X POST https://api.bweze.com/v1/projects/PROJECT_ID/register-domain \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{
+    "domain": "mycompany.rw",
+    "registrant": {
+      "name": "Aline Uwase",
+      "organization": "My Company Ltd",
+      "email": "aline@mycompany.rw",
+      "phone": "+250.788123456",
+      "street": ["KG 7 Ave"],
+      "city": "Kigali",
+      "countryCode": "RW"
+    }
+  }'
+```
+
+Required: `name`, `email`, `street` (one to three lines), `city` and
+`countryCode` (two letters). Optional: `organization`, `phone`
+(`+<country code>.<number>`; Rwandan numbers like `0788123456` are converted),
+`state` and `postalCode`.
+
+The details are saved for the workspace, so a later purchase can leave
+`registrant` out and use them. With nothing saved, a purchase without it is
+refused with `registrant_required`. Sending changed details saves them as the
+new default; domains bought earlier keep the details they were bought with.
+`GET /v1/projects/{id}/register-domain` answers the saved details as
+`registrant` (`null` when none are saved), but only to callers who can buy
+for that project: `dns:create`, and for a token limited to certain projects,
+one of them. Other callers get the registrations without `registrant`.
+
+To read or change the saved details without buying, use
+`GET /v1/registrations/registrant` (`{ "registrant": … }`, `null` when none are
+saved) and `PUT /v1/registrations/registrant` with `{ "registrant": { … } }`
+(the same fields; incomplete details are refused with `invalid_registrant`).
+Both need `dns:create` and, for a token, no project or zone limit. A change
+applies to domains bought or transferred from then on; a domain keeps the owner
+it was registered in. In the dashboard: **Domains › Domain owner**.
+
+CLI:
+
+```bash
+bweze projects domains buy PROJECT_ID mycompany.rw \
+  --name "Aline Uwase" --email aline@mycompany.rw \
+  --street "KG 7 Ave" --city Kigali --country RW
+```
+
+The owner flags are `--name`, `--email`, `--street` (repeat for up to three
+lines), `--city` and `--country`, plus optional `--organization`, `--phone`,
+`--state` and `--postal-code`. Without them, the CLI uses the workspace's
+saved owner. With none saved, it asks for the owner in a terminal, and refuses
+with `registrant_required` under `--yes` or `--json`. It shows the price and
+the owner before it buys, buys for one year with WHOIS privacy on, and is
+charged the same way.
+
+`bweze domains buy` does the same with the owner in a file, and buys for
+several years or without a project ([CLI](/cli#domains)):
+
+```bash
+bweze domains buy mycompany.rw --years 2 --registrant @owner.json
+```
+
+In the dashboard, use **Your domains › Buy a domain**.
+
+## Your registrations - `GET /v1/registrations`
+
+Lists the workspace's purchases and transfers, newest first, with
+`?projectId=` for one project's. An API token needs `dns:read`.
+`GET /v1/registrations/{id}` is one of them, with its latest `notices`: the
+expiry reminders (`expires_30d`, `expires_7d`, `expires_1d`), `renewed`,
+`renewal_unpaid` and `expired`.
+
+Each registration has its `domain`, `kind` (`registration` or `transfer`),
+`years`, `priceMinor`, `status`, `expiresAt`, `autoRenew`, `privacy`,
+`privacyFixedByRegistry`, `publicContact` (what the public record showed when
+BWEZE last read it, see [WHOIS privacy](#whois-privacy)), `refunded` and
+`lastError`.
+
+## Renew a domain - `POST /v1/registrations/{id}/renew`
+
+Renews a `registered` domain for `years` (1 to 10, 1 when left out) from its
+current expiry date. The price, a year's price times `years`, is taken from
+the Domains wallet as a `product_charge`. An API token needs `dns:update`.
+
+```bash
+curl -X POST https://api.bweze.com/v1/registrations/REGISTRATION_ID/renew \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "years": 1 }'
+```
+
+The answer holds the `registration` and the `renewal`, whose `status` is:
+
+- `renewed`: the registry renewed it, and `expiresAt` has moved;
+- `charged`: it is paid for, and BWEZE renews it by hand (for every suffix
+  until a registrar is connected). `expiresAt` moves when it is done;
+- `failed`: the registry refused, and the price went back to the Domains
+  wallet.
+
+Asking again for the same expiry date returns the same renewal and charges
+nothing more. A renewal is refused, and nothing is charged, when the domain is
+not `registered` (`409 not_registered`), BWEZE no longer sells its suffix
+(`409 domain_not_sold`), `years` is out of range (`400 invalid_years`), and for
+`402 insufficient_balance`, `409 price_changed` and `503 purchases_paused` as
+for a purchase.
+
+**Auto-renew** is on for every registration unless you turn it off with
+`PATCH /v1/registrations/{id}` and `{ "autoRenew": false }`. Within 30 days of
+its expiry date, BWEZE renews it for one year from the Domains wallet. When
+the wallet cannot cover it, the registration gets a `renewal_unpaid` notice and
+BWEZE tries again later: top up, or renew it yourself. A domain still not
+renewed 30 days after its expiry date is `expired`.
+
+## WHOIS privacy
+
+WHOIS privacy keeps the owner's name, street address, phone and email out of
+the domain's public record (RDAP, which replaced WHOIS). It is free, and on
+for every purchase and transfer unless you send `"privacy": false`.
+
+- **`.rw`, `.co.rw` and `.org.rw`**: RICTA hides every registrant, so privacy
+  is always on and `privacyFixedByRegistry` is `true`. Turning it off is
+  refused with `409 privacy_set_by_registry`.
+- **Every other suffix**: turn it on or off with `PATCH /v1/registrations/{id}`
+  and `{ "privacy": true }` or `{ "privacy": false }` (`dns:update`). The
+  change reaches the public record when the registrar applies it, by hand for
+  now.
+
+BWEZE reads each registered domain's public record about once a day.
+`publicContact` says what it showed: `state` is `hidden`, `shown` or
+`unknown`, and `fields` lists the details that were public (`name`,
+`street address`, `phone`, `email`), with `checkedAt`.

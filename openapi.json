@@ -1,0 +1,5219 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "BWEZE API",
+    "version": "0.1.0",
+    "description": "The AI-native developer platform for Rwanda: app hosting, Postgres backends, SMS, domains and DNS behind one API. Authenticate with a scoped API token (see the bearerAuth scheme): it can do only what it was granted, on the resources it was given, from the addresses it allows, while it is valid, and never more than its owner's role."
+  },
+  "servers": [
+    {
+      "url": "https://api.bweze.com"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "account",
+      "x-displayName": "Account",
+      "description": "The token you are using, and the price list."
+    },
+    {
+      "name": "projects",
+      "x-displayName": "Projects",
+      "description": "What you deploy and manage, its traffic and its terminal."
+    },
+    {
+      "name": "services",
+      "x-displayName": "Services and jobs",
+      "description": "The services a project runs, and commands run on them."
+    },
+    {
+      "name": "cron-and-firewall",
+      "x-displayName": "Scheduled URLs and firewall",
+      "description": "Calls to a URL on a schedule, and IP rules."
+    },
+    {
+      "name": "blueprints",
+      "x-displayName": "Blueprints",
+      "description": "Plan and apply a bweze.json."
+    },
+    {
+      "name": "backends",
+      "x-displayName": "Backends",
+      "description": "Hosted Postgres stacks."
+    },
+    {
+      "name": "messages",
+      "x-displayName": "Messages",
+      "description": "Send SMS, WhatsApp and RCS messages, and read replies."
+    },
+    {
+      "name": "verify",
+      "x-displayName": "Verify",
+      "description": "One-time codes."
+    },
+    {
+      "name": "domains",
+      "x-displayName": "Domains",
+      "description": "Search, buy, renew, transfer and connect domains."
+    },
+    {
+      "name": "dns",
+      "x-displayName": "DNS",
+      "description": "Zones and records on BWEZE's nameservers."
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A BWEZE API token: bw_sk_... (secret, for servers only) or bw_pk_... (publishable, only where an endpoint says so). A token acts only within its permissions, resources, IP ranges and dates, and never beyond what its owner may do. Rules and refusals: https://docs.bweze.com/account/api-tokens."
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "docs": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          }
+        }
+      },
+      "Channel": {
+        "type": "string",
+        "enum": [
+          "sms",
+          "whatsapp",
+          "rcs"
+        ]
+      },
+      "ChannelChoice": {
+        "description": "One channel, \"auto\" (WhatsApp, then RCS, then SMS, as the workspace has them), or channels to try in order.",
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "sms",
+              "whatsapp",
+              "rcs",
+              "auto"
+            ]
+          },
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            }
+          }
+        ]
+      },
+      "SendMessage": {
+        "type": "object",
+        "description": "`to`, and a `body`, a `template` with `data`, or an approved WhatsApp template.",
+        "required": [
+          "to"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "The recipient: +250788123456, 0788123456 and 788123456 all work."
+          },
+          "body": {
+            "type": "string",
+            "description": "The text itself. Send this or `template`."
+          },
+          "template": {
+            "type": "string",
+            "description": "A text with {{placeholders}} filled from `data`."
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "from": {
+            "type": "string",
+            "description": "An approved sender ID or a long code of yours. Left out: the workspace's default."
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "description": "A retry with the same key never sends or charges twice. The Idempotency-Key header does the same."
+          },
+          "channel": {
+            "$ref": "#/components/schemas/ChannelChoice"
+          },
+          "whatsapp": {
+            "type": "object",
+            "description": "An approved WhatsApp template: needed outside the 24 hours after the person last wrote.",
+            "required": [
+              "template"
+            ],
+            "properties": {
+              "template": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string",
+                "description": "e.g. en, en_US, fr."
+              },
+              "params": {
+                "type": "array",
+                "items": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "description": "Values for {{1}}, {{2}}, … in order."
+              }
+            }
+          },
+          "fallbackAfterSeconds": {
+            "type": "integer",
+            "minimum": 10,
+            "maximum": 86400,
+            "description": "Try the next channel when this one has not delivered in time."
+          }
+        },
+        "example": {
+          "to": "+250788123456",
+          "body": "Your order is ready.",
+          "idempotencyKey": "order-42"
+        }
+      },
+      "MessageResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "Where the message is, e.g. queued, accepted, sent, delivered or failed."
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "segments": {
+            "type": "integer",
+            "description": "How many SMS it is billed as."
+          },
+          "encoding": {
+            "type": "string",
+            "enum": [
+              "GSM7",
+              "UCS2",
+              "UTF8"
+            ]
+          },
+          "providerMessageId": {
+            "type": "string"
+          },
+          "fallback": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Channel"
+            },
+            "description": "Channels still to try if this one does not deliver."
+          },
+          "fallbackOf": {
+            "type": "string",
+            "description": "The earlier attempt this message replaced."
+          },
+          "skipped": {
+            "type": "array",
+            "description": "Channels passed over, and why.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "channel": {
+                  "$ref": "#/components/schemas/Channel"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "replayed": {
+            "type": "boolean",
+            "description": "True when the idempotency key was seen before: this is the first result, and nothing was charged."
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      },
+      "PreviewMessage": {
+        "type": "object",
+        "description": "`body`, or `template` with `data`.",
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "template": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          }
+        },
+        "example": {
+          "body": "Muraho! Your code is 4821."
+        }
+      },
+      "Segments": {
+        "type": "object",
+        "properties": {
+          "encoding": {
+            "type": "string",
+            "enum": [
+              "GSM7",
+              "UCS2"
+            ],
+            "description": "GSM7 fits 160 characters in one SMS (153 when split), UCS2 70 (67)."
+          },
+          "segments": {
+            "type": "integer",
+            "description": "How many SMS the text is billed as."
+          },
+          "length": {
+            "type": "integer",
+            "description": "Units counted: septets for GSM7, UTF-16 code units for UCS2."
+          }
+        }
+      },
+      "Message": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "segments": {
+            "type": "integer"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attempts": {
+            "type": "array",
+            "description": "One per channel tried, or per retry.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "channel": {
+                  "$ref": "#/components/schemas/Channel"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "errorCode": {
+                  "type": "string"
+                },
+                "errorMessage": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "events": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "type": "string"
+                      },
+                      "at": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "InboundMessage": {
+        "type": "object",
+        "description": "A message someone sent the workspace: the same keys as the message.received webhook.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/Channel"
+          },
+          "from": {
+            "type": "string",
+            "description": "The person's number, E.164."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The number or agent it was sent to, when known."
+          },
+          "body": {
+            "type": "string"
+          },
+          "inReplyTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The message it answers, when the channel says."
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "number": {
+            "type": "object",
+            "description": "Your number or keyword it came in on, when it did.",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "number": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "keyword": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "NumberLookup": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "e164": {
+            "type": "string"
+          },
+          "countryCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mobile",
+              "fixed",
+              "unknown"
+            ]
+          },
+          "operator": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "mtn",
+              "airtel",
+              null
+            ],
+            "description": "The Rwandan network, from the prefix: a hint, since numbers can be ported."
+          },
+          "canReceiveSms": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the number is not valid."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "StartVerification": {
+        "type": "object",
+        "required": [
+          "to"
+        ],
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "The number to verify."
+          },
+          "appId": {
+            "type": "string",
+            "description": "A Verify app made in the dashboard: its name, code length and channels."
+          },
+          "appName": {
+            "type": "string",
+            "description": "Without an app: the name the message gives your app."
+          },
+          "channel": {
+            "$ref": "#/components/schemas/ChannelChoice"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "rw",
+              "fr"
+            ]
+          },
+          "codeLength": {
+            "type": "integer"
+          }
+        },
+        "example": {
+          "to": "0788123456",
+          "appName": "Acme"
+        }
+      },
+      "Verification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "canceled",
+              "expired",
+              "failed"
+            ]
+          },
+          "to": {
+            "type": "string"
+          },
+          "channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Channel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "appId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sends": {
+            "type": "integer",
+            "description": "How many times the code was sent."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approvedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CheckVerification": {
+        "type": "object",
+        "description": "The code, and the verification's `id`, or `to` (with `appId` if you used one) for the latest one.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "What the person typed."
+          }
+        },
+        "example": {
+          "id": "VERIFICATION_ID",
+          "code": "482193"
+        }
+      },
+      "Project": {
+        "type": "object",
+        "description": "A typed deploy unit: a frontend web app or a backend data stack.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "frontend",
+              "backend"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "app": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The frontend (git deploy) half, if any."
+          },
+          "backend": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The backend (data stack) half, if any."
+          }
+        }
+      },
+      "CreateProject": {
+        "type": "object",
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "frontend",
+              "backend"
+            ]
+          }
+        },
+        "example": {
+          "name": "my-app",
+          "type": "frontend"
+        }
+      },
+      "CustomDomain": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "verifying",
+              "verified",
+              "active",
+              "error"
+            ],
+            "description": "`verified`: its DNS is right and its certificate is being issued. `active`: it serves over HTTPS. BWEZE checks in the background until then."
+          },
+          "verification_token": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is not `active` yet."
+          }
+        }
+      },
+      "DomainSearchResults": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "domain": {
+                  "type": "string"
+                },
+                "available": {
+                  "type": "boolean"
+                },
+                "priceMinor": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "RWF for one year, from the price list (GET /v1/pricing). Null when BWEZE does not sell this domain, or prices are unavailable."
+                },
+                "currency": {
+                  "type": "string",
+                  "enum": [
+                    "RWF"
+                  ]
+                }
+              }
+            }
+          },
+          "pricesAvailable": {
+            "type": "boolean",
+            "description": "False while billing cannot be reached: availability still answers, and every price is null."
+          }
+        }
+      },
+      "Registration": {
+        "type": "object",
+        "description": "A domain bought or transferred in through BWEZE.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "domain": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "registration",
+              "transfer"
+            ]
+          },
+          "years": {
+            "type": "integer"
+          },
+          "priceMinor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What was charged, in RWF."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "RWF"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "registered",
+              "failed",
+              "expired"
+            ],
+            "description": "requested: paid, BWEZE is registering it. registered: done. failed: refused, and refunded. expired: not renewed in time."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "autoRenew": {
+            "type": "boolean"
+          },
+          "privacy": {
+            "type": "boolean",
+            "description": "WHOIS privacy: on unless turned off."
+          },
+          "privacyFixedByRegistry": {
+            "type": "boolean",
+            "description": "True for .rw, .co.rw and .org.rw: the registry hides every owner, so privacy cannot be turned off."
+          },
+          "publicContact": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What the domain's public record showed when BWEZE last read it; null before the first check.",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "hidden",
+                  "shown",
+                  "unknown"
+                ]
+              },
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The personal details that were public."
+              },
+              "checkedAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          "refunded": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RegistrationNotice": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "expires_30d",
+              "expires_7d",
+              "expires_1d",
+              "renewal_unpaid",
+              "renewed",
+              "expired"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The expiry the notice is about."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RegistrationRenewal": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "fromExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The expiry it extends."
+          },
+          "years": {
+            "type": "integer"
+          },
+          "priceMinor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "RWF; null when it could not be paid."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "RWF"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "charged",
+              "renewed",
+              "failed",
+              "unpaid"
+            ],
+            "description": "renewed: the expiry moved. charged: paid, BWEZE is finishing it. failed: refused, and refunded. unpaid: the wallet could not cover it."
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refunded": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SavedRegistrant": {
+        "description": "The workspace's saved owner.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Registrant"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "BuyDomain": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "One name under a suffix BWEZE sells, e.g. mycompany.rw or mycompany.co.rw."
+          },
+          "years": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10,
+            "default": 1
+          },
+          "registrant": {
+            "$ref": "#/components/schemas/Registrant"
+          },
+          "privacy": {
+            "type": "boolean",
+            "default": true,
+            "description": "WHOIS privacy."
+          }
+        },
+        "example": {
+          "domain": "mycompany.rw",
+          "years": 1
+        }
+      },
+      "Registrant": {
+        "type": "object",
+        "description": "The domain's owner on record. The domain is registered in this name, not BWEZE's. Left out of a purchase: the workspace's saved owner.",
+        "required": [
+          "name",
+          "email",
+          "street",
+          "city",
+          "countryCode"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "organization": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "phone": {
+            "type": "string",
+            "description": "+<country code>.<number>, e.g. +250.788123456. Rwandan numbers in other forms are converted."
+          },
+          "street": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "minItems": 1,
+            "maxItems": 3
+          },
+          "city": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "postalCode": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "countryCode": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$",
+            "description": "ISO 3166-1 alpha-2, e.g. RW."
+          }
+        }
+      },
+      "CronJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string",
+            "description": "5-field cron expression."
+          },
+          "target_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "FirewallRule": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "block"
+            ]
+          },
+          "cidr": {
+            "type": "string",
+            "description": "An IP or CIDR."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Backend": {
+        "type": "object",
+        "description": "A provisioned Postgres backend stack (auth + storage + realtime).",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "organization_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The stack's public URL on *.bweze.app once deployed."
+          }
+        }
+      },
+      "BackendKeys": {
+        "type": "object",
+        "description": "A backend's URL and keys: they grant full access to its database.",
+        "properties": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "anonKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public anon key (anon_…)."
+          },
+          "serviceRoleKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Full-access server key (ik_…) - server-side only."
+          },
+          "postgresPassword": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TokenIdentity": {
+        "type": "object",
+        "description": "The authenticating token: its workspace, owner and policy.",
+        "properties": {
+          "credential": {
+            "type": "string",
+            "enum": [
+              "api_token",
+              "cli",
+              "ci"
+            ],
+            "description": "An API token, a person signed in to the BWEZE CLI, or a CI job signed in without a stored token."
+          },
+          "keyName": {
+            "type": "string",
+            "description": "The token's name."
+          },
+          "tokenId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Stable across rolls. Null for the CLI and CI jobs."
+          },
+          "organizationId": {
+            "type": "string"
+          },
+          "organizationName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ownerKind": {
+            "type": "string",
+            "enum": [
+              "user",
+              "workspace"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owner's live member role; null for a workspace token."
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "secret",
+              "publishable"
+            ]
+          },
+          "permissions": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Granted resource:action pairs, e.g. { \"dns\": [\"read\", \"update\"] }."
+          },
+          "scope": {
+            "type": "object",
+            "description": "null for a kind means every resource of that kind in the workspace.",
+            "properties": {
+              "projects": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "backends": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "zones": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "DnsRecordSet": {
+        "type": "object",
+        "required": [
+          "type",
+          "records"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Relative to the zone; @ for the apex.",
+            "default": "@"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "A",
+              "AAAA",
+              "CNAME",
+              "TXT",
+              "MX",
+              "SRV",
+              "NS",
+              "CAA",
+              "HTTPS",
+              "SVCB",
+              "TLSA",
+              "PTR"
+            ]
+          },
+          "ttl": {
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 86400,
+            "default": 300
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every value the set should hold, as in a zone file; replaces what is there."
+          }
+        },
+        "example": {
+          "name": "www",
+          "type": "A",
+          "ttl": 300,
+          "records": [
+            "203.0.113.10"
+          ]
+        }
+      },
+      "DnsZone": {
+        "type": "object",
+        "properties": {
+          "zone": {
+            "type": "string"
+          },
+          "dnssec": {
+            "type": "boolean"
+          },
+          "serial": {
+            "type": "integer"
+          },
+          "rrsets": {
+            "type": "array",
+            "description": "Every record set but the SOA.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Absolute, with the trailing dot, e.g. www.example.com."
+                },
+                "type": {
+                  "type": "string"
+                },
+                "ttl": {
+                  "type": "integer"
+                },
+                "records": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "content": {
+                        "type": "string"
+                      },
+                      "disabled": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ExecResult": {
+        "type": "object",
+        "description": "Output of a one-shot command run inside the project's container.",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "Combined stdout/stderr, capped at 256KB."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when output exceeded the 256KB cap and was truncated."
+          }
+        }
+      },
+      "Service": {
+        "type": "object",
+        "description": "A deployed service. Its type is fixed when created: web (public HTTPS), private (reachable only from the workspace's other services, at internal_url), worker (no port) or cron (a command on a UTC schedule).",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "web",
+              "private",
+              "worker",
+              "cron"
+            ]
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repo": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A web service's public URL."
+          },
+          "internal_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A private service's address, e.g. http://app-api-1a2b3c4d."
+          },
+          "status": {
+            "type": "string",
+            "description": "Live state: \"running:healthy\", \"starting\", \"degraded\", \"sleeping\" (scaled to zero; the next request wakes it), \"exited\", \"scheduled\" (cron), \"not deployed\"."
+          },
+          "sleeps_after_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Idle minutes after which a web service scales to zero, from the workspace's plan and its own setting. Null: always on."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ServiceSettings"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ServiceSettings": {
+        "type": "object",
+        "description": "Commands run as /bin/sh -c <command> after the image's ENTRYPOINT. Commands and the port apply from the next deploy; a cron schedule and time limit apply at once.",
+        "example": {
+          "port": 3000,
+          "start_command": "node server.js",
+          "sleep_after_minutes": 30
+        },
+        "properties": {
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Web and private services only."
+          },
+          "start_command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replaces the image's CMD; a cron job's command."
+          },
+          "pre_deploy_command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Runs on each new release before it goes live; a failure fails the deploy."
+          },
+          "cron_schedule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Five fields, UTC. Cron jobs only."
+          },
+          "cron_timeout_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "60 to 43200. Cron jobs only."
+          },
+          "cron_max_attempts": {
+            "type": "integer",
+            "description": "1 to 10 (default 1): attempts each cron run gets. Cron jobs only; write-only."
+          },
+          "sleep_after_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Web services only: 5 to 1440 idle minutes before the service scales to zero and waits for the next request; null follows the plan (Free sleeps after at most 15, paid plans stay always on). Applies at once."
+          }
+        }
+      },
+      "JobRun": {
+        "type": "object",
+        "description": "One run of a command on a release: a pre-deploy command, a one-off job or a cron run.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "pre_deploy",
+              "one_off",
+              "cron"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed",
+              "cancelled"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed or was cancelled, e.g. \"exited with code 1\", \"skipped: the previous run was still going\"."
+          },
+          "release_id": {
+            "type": "string"
+          },
+          "deploy_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A pre-deploy command's deploy."
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "A cron run's UTC minute."
+          },
+          "timeout_seconds": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "attempt": {
+            "type": "integer",
+            "description": "Which attempt this run is (1 for the first)."
+          },
+          "max_attempts": {
+            "type": "integer"
+          },
+          "retry_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The failed run this one retries."
+          },
+          "retry_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When this failed run is retried; null when no retry is pending."
+          }
+        }
+      },
+      "BlueprintRun": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "commit_sha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The pushed commit; null for a run sent through the API."
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "push",
+              "api"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "invalid",
+              "planned",
+              "applied",
+              "partial"
+            ]
+          },
+          "plan": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "{ action, service | datastore, ... }: create_datastore, resize_datastore, create_service, update_service, set_env, link_datastore."
+                }
+              },
+              "notes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "level": {
+                      "type": "string",
+                      "enum": [
+                        "info",
+                        "warning",
+                        "error"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "failed": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "step": {
+                      "type": "object"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "applied": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "JobLogLine": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Pass the last one as ?after= to get the next lines."
+          },
+          "line": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/v1/me": {
+      "get": {
+        "summary": "Get the current token",
+        "description": "Needs any secret token. Returns its workspace, owner, permissions, resource scope and expiry.",
+        "operationId": "getMe",
+        "tags": [
+          "account"
+        ],
+        "responses": {
+          "200": {
+            "description": "Token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenIdentity"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or not yet valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused by the token's IP filter, or its owner left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/ping": {
+      "get": {
+        "summary": "Check a token",
+        "description": "Needs any secret token. Answers whether a secret token works, and whose it is. GET /v1/me says what it may do.",
+        "operationId": "ping",
+        "tags": [
+          "account"
+        ],
+        "responses": {
+          "200": {
+            "description": "The token works",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "keyName": {
+                      "type": "string"
+                    },
+                    "tokenId": {
+                      "type": "string"
+                    },
+                    "organizationId": {
+                      "type": "string"
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "secret",
+                        "publishable"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid, expired or not yet valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dns/zones": {
+      "get": {
+        "summary": "List DNS zones",
+        "description": "Needs `dns:read`. A zone-scoped token sees only its zones.",
+        "operationId": "listDnsZones",
+        "tags": [
+          "dns"
+        ],
+        "responses": {
+          "200": {
+            "description": "Zones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "zones": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "zone": {
+                            "type": "string"
+                          },
+                          "createdAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a DNS zone",
+        "description": "Needs `dns:create`. A token limited to certain zones cannot (token_resource_denied).",
+        "operationId": "createDnsZone",
+        "tags": [
+          "dns"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "zone": "mycompany.com"
+                },
+                "required": [
+                  "zone"
+                ],
+                "properties": {
+                  "zone": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "zone": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not granted, or the token is limited to certain zones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "zone_exists, or zone_unverified: the body's `verification` is the TXT record that proves the domain is yours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dns/zones/{zone}": {
+      "get": {
+        "summary": "Get a DNS zone",
+        "description": "Needs `dns:read`. Every record set but the SOA.",
+        "operationId": "getDnsZone",
+        "tags": [
+          "dns"
+        ],
+        "parameters": [
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Zone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DnsZone"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the token's zones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such zone in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a DNS zone",
+        "description": "Needs `dns:delete`.",
+        "operationId": "deleteDnsZone",
+        "tags": [
+          "dns"
+        ],
+        "parameters": [
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Outside the token's zones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such zone in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dns/zones/{zone}/records": {
+      "post": {
+        "summary": "Create or replace a record set",
+        "description": "Needs `dns:update`. Replaces every value of that name and type.",
+        "operationId": "putDnsRecords",
+        "tags": [
+          "dns"
+        ],
+        "parameters": [
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DnsRecordSet"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not granted, or outside the token's zones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a record set",
+        "description": "Needs `dns:delete`. Send name and type.",
+        "operationId": "deleteDnsRecords",
+        "tags": [
+          "dns"
+        ],
+        "parameters": [
+          {
+            "name": "zone",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "default": "@"
+                  },
+                  "type": {
+                    "type": "string"
+                  }
+                },
+                "example": {
+                  "name": "www",
+                  "type": "A"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not granted, or outside the token's zones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/oidc/exchange": {
+      "post": {
+        "summary": "Sign in from a CI job",
+        "description": "No token needed: `token` is the ID token GitHub signs for a running Actions job (`permissions: id-token: write`) with the audience https://api.bweze.com. A workspace owner first adds the repository on the API tokens page. The answer is a token for 15 minutes that may do what the owner chose. Each ID token works once, and pull requests can't sign in.",
+        "operationId": "exchangeCiToken",
+        "tags": [
+          "account"
+        ],
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "description": "The job's GitHub ID token."
+                  },
+                  "workspace": {
+                    "type": "string",
+                    "description": "The id of the workspace to sign in to."
+                  }
+                },
+                "required": [
+                  "token",
+                  "workspace"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "access_token": {
+                      "type": "string",
+                      "description": "bw_ci_..., sent like any other token."
+                    },
+                    "token_type": {
+                      "type": "string",
+                      "enum": [
+                        "Bearer"
+                      ]
+                    },
+                    "expires_in": {
+                      "type": "integer",
+                      "description": "Seconds it works for."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`token` and `workspace` are not both there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not a usable GitHub ID token, expired, or used before",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The workspace doesn't trust this repository and branch, or the job is a pull request's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sign-ins from this repository in a minute",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub's signing keys can't be read right now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/pricing": {
+      "get": {
+        "summary": "Get the price list",
+        "description": "Public, no key. `current` is the list in force; `scheduled` lists take effect later. Prices are RWF per `pricedPer`; usage counts `counts` (e.g. MiB-hours priced per GiB-hour). A price never goes up with less than 30 days' notice, and usage is priced by the list in force when it happened. `freePerMonth` applies only to a workspace whose owner verified a Rwandan mobile number; each number unlocks one workspace, for good. `plans` are the tiers (Free, Hobby, Pro, Enterprise) with the minimum and limits in force now; each list also carries its own `plans`, and a higher minimum or a lower limit gets the same 30 days' notice. `planTerms` explains how a minimum becomes usage credit.",
+        "operationId": "getPricing",
+        "tags": [
+          "account"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Price lists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages": {
+      "post": {
+        "summary": "Send a message",
+        "description": "Needs `message:send`. Sends one SMS, WhatsApp or RCS message, falling back along `channel`. Charged to the SMS wallet: SMS per segment, WhatsApp and RCS per message delivered.",
+        "operationId": "sendMessage",
+        "tags": [
+          "messages"
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The same as `idempotencyKey` in the body."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted, or replayed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_recipient, not_mobile, empty_body, message_too_long or invalid_channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_balance: the SMS wallet cannot cover it. Nothing was sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "recipient_opted_out, idempotency_key_reuse_mismatch, channel_not_connected or whatsapp_window_closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/preview": {
+      "post": {
+        "summary": "Count a message's segments",
+        "description": "Needs `message:read`. The encoding and how many SMS a text is billed as, without sending or charging. Publishable tokens work too.",
+        "operationId": "previewMessage",
+        "tags": [
+          "messages"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewMessage"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Encoding and segments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Segments"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/lookup": {
+      "post": {
+        "summary": "Look a number up",
+        "description": "Needs `message:read`. Whether a number is valid, mobile or landline, and its Rwandan network. Free. Publishable tokens work too.",
+        "operationId": "lookupNumber",
+        "tags": [
+          "messages"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "to"
+                ],
+                "properties": {
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "example": {
+                  "to": "0788123456"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the number is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NumberLookup"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/inbound": {
+      "get": {
+        "summary": "List replies",
+        "description": "Needs `message:read`. Messages people sent the workspace, newest first.",
+        "operationId": "listInboundMessages",
+        "tags": [
+          "messages"
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only from this number."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only with these words."
+          },
+          {
+            "name": "numberId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only on this number of yours."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The previous page's nextCursor."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of replies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/InboundMessage"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "Null on the last page."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/messages/{id}": {
+      "get": {
+        "summary": "Get a message",
+        "description": "Needs `message:read`. A message, its status and every attempt it made, with their delivery reports.",
+        "operationId": "getMessage",
+        "tags": [
+          "messages"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verify": {
+      "post": {
+        "summary": "Send a one-time code",
+        "description": "Needs `message:send`. BWEZE makes the code, sends it and expires it. Asking again for the same number resends, within limits.",
+        "operationId": "startVerification",
+        "tags": [
+          "verify"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartVerification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Verification"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "messageId": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_balance: the SMS wallet cannot cover it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "country_not_allowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "verify_too_soon, verify_max_sends or verify_rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verify/check": {
+      "post": {
+        "summary": "Check a one-time code",
+        "description": "Needs `message:send`. A wrong code is a 200 with `valid: false` and the attempts left, not an error.",
+        "operationId": "checkVerification",
+        "tags": [
+          "verify"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckVerification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the code is right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Verification"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "valid": {
+                          "type": "boolean"
+                        },
+                        "attemptsLeft": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "verification_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verify/{id}": {
+      "get": {
+        "summary": "Get a verification",
+        "description": "Needs `message:read`. One verification and its status. Never the code.",
+        "operationId": "getVerification",
+        "tags": [
+          "verify"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "verification_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/verify/{id}/cancel": {
+      "post": {
+        "summary": "Cancel a verification",
+        "description": "Needs `message:send`. The code stops working.",
+        "operationId": "cancelVerification",
+        "tags": [
+          "verify"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "verification_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/domains/rw/{name}": {
+      "get": {
+        "summary": "Check a .rw domain",
+        "description": "Needs `dns:read`. Asks the .rw registry. Publishable tokens work too.",
+        "operationId": "checkRwDomain",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "domain": {
+                      "type": "string"
+                    },
+                    "available": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ],
+                      "description": "Null when the registry could not be asked: unknown, not available."
+                    },
+                    "reason": {
+                      "type": "string",
+                      "description": "Why `available` is null."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects": {
+      "get": {
+        "summary": "List projects",
+        "description": "Needs `deployment:read`. A project-scoped token sees only its projects.",
+        "operationId": "listProjects",
+        "tags": [
+          "projects"
+        ],
+        "responses": {
+          "200": {
+            "description": "Projects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Project"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a project",
+        "description": "Needs `deployment:create`. A token limited to certain projects cannot (token_resource_denied).",
+        "operationId": "createProject",
+        "tags": [
+          "projects"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProject"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "project": {
+                      "$ref": "#/components/schemas/Project"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}": {
+      "get": {
+        "summary": "Get a project",
+        "description": "Needs `deployment:read`. 403 token_resource_denied when the project is outside the token's scope; 404 when it is not in the workspace. Every /v1/projects/{id}/… route, and /v1/cron/{id}, /v1/firewall/{id} and /v1/domains/{id}, follow the same project scope.",
+        "operationId": "getProject",
+        "tags": [
+          "projects"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "project": {
+                      "$ref": "#/components/schemas/Project"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/domains/search": {
+      "get": {
+        "summary": "Search for a domain",
+        "description": "Needs `dns:read`. A bare name is checked under every popular ending; a full domain alone.",
+        "operationId": "searchDomains",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "mycompany",
+            "description": "A bare name (checked across popular TLDs) or a full domain."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainSearchResults"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/domains": {
+      "get": {
+        "summary": "List connected domains",
+        "description": "Needs `dns:read`. Domains connected to the project.",
+        "operationId": "listProjectDomains",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Domains",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "domains": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CustomDomain"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Connect a domain",
+        "description": "Needs `dns:create`. A domain you own: the answer holds the DNS records to add, and the workspace needs a paid plan. A *.bweze.app name works at once, on every plan.",
+        "operationId": "connectProjectDomain",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "domain": "app.mycompany.com"
+                },
+                "required": [
+                  "domain"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Connected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "domain": {
+                      "$ref": "#/components/schemas/CustomDomain"
+                    },
+                    "vanity": {
+                      "type": "boolean"
+                    },
+                    "instructions": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "plan_limit: the plan includes no custom domains, or no more of them. `upgradeUrl` is where an owner changes the plan.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Domain already attached or reserved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/register-domain": {
+      "get": {
+        "summary": "List a project's domain purchases",
+        "description": "Needs `dns:read`. The project's purchases and transfers. Callers who can buy for the project (dns:create, and a token scope that covers it) also get the workspace's saved owner as `registrant`, null when none is saved.",
+        "operationId": "listProjectRegistrations",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The project."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Purchases and transfers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registrations": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Registration"
+                      }
+                    },
+                    "registrant": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SavedRegistrant"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Buy a domain for a project",
+        "description": "Needs `dns:create`. Buys the domain as POST /v1/registrations does, and connects it to the project. It counts toward the plan's custom domains. This spends money.",
+        "operationId": "buyProjectDomain",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The project."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuyDomain"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paid for and recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registration": {
+                      "$ref": "#/components/schemas/Registration"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_domain, invalid_years, invalid_registrant, registrant_required or domain_not_sold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_balance: the Domains wallet cannot cover the price. Nothing was charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "plan_limit: no room for another custom domain. Nothing was charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "domain_taken, domain_unavailable or price_changed. Nothing was charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "purchases_paused: billing cannot be reached. Try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/registrations": {
+      "get": {
+        "summary": "List registrations",
+        "description": "Needs `dns:read`. The workspace's purchases and transfers, newest first.",
+        "operationId": "listRegistrations",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Only this project's."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Registrations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registrations": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Registration"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Buy a domain",
+        "description": "Needs `dns:create`. Registers a domain in the buyer's name, for a project or the workspace alone. This spends money: a year's price times `years` leaves the Domains wallet at once, and goes back if the domain cannot be registered (status failed). Search first to see the price. `registrant` is saved, and a later purchase without it uses the saved details.",
+        "operationId": "buyDomain",
+        "tags": [
+          "domains"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/BuyDomain"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "projectId": {
+                        "type": "string",
+                        "description": "Connect it to this project once registered."
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Paid for and recorded: registered, requested, or failed and refunded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registration": {
+                      "$ref": "#/components/schemas/Registration"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_domain, invalid_years, invalid_registrant, registrant_required or domain_not_sold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_balance: the Domains wallet cannot cover the price. Nothing was charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "domain_taken, domain_unavailable or price_changed. Nothing was charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "purchases_paused: billing cannot be reached. Try again in a few minutes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/registrations/transfers": {
+      "post": {
+        "summary": "Transfer a domain in",
+        "description": "Needs `dns:create`. Moves a domain from another registrar. This spends money: one year's price, which the registry adds to the domain's expiry.",
+        "operationId": "transferDomain",
+        "tags": [
+          "domains"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "domain",
+                  "authCode"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string"
+                  },
+                  "authCode": {
+                    "type": "string",
+                    "description": "The transfer (auth, EPP) code from the current registrar."
+                  },
+                  "projectId": {
+                    "type": "string"
+                  },
+                  "registrant": {
+                    "$ref": "#/components/schemas/Registrant"
+                  },
+                  "privacy": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "example": {
+                  "domain": "mycompany.com",
+                  "authCode": "CODE_FROM_YOUR_REGISTRAR"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Paid for and recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registration": {
+                      "$ref": "#/components/schemas/Registration"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "auth_code_required, invalid_domain or domain_not_sold",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_balance. Nothing was charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "domain_unavailable, not_registered or price_changed. Nothing was charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/registrations/registrant": {
+      "get": {
+        "summary": "Get the saved domain owner",
+        "description": "Needs `dns:create`. The owner a purchase without `registrant` is registered in. A token needs no project or zone limit.",
+        "operationId": "getRegistrant",
+        "tags": [
+          "domains"
+        ],
+        "responses": {
+          "200": {
+            "description": "The saved owner, or null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registrant": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SavedRegistrant"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Save the domain owner",
+        "description": "Needs `dns:create`. For future purchases and transfers. A domain keeps the owner it was registered in.",
+        "operationId": "saveRegistrant",
+        "tags": [
+          "domains"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "registrant"
+                ],
+                "properties": {
+                  "registrant": {
+                    "$ref": "#/components/schemas/Registrant"
+                  }
+                },
+                "example": {
+                  "registrant": {
+                    "name": "Aline Uwase",
+                    "email": "aline@mycompany.rw",
+                    "phone": "+250.788123456",
+                    "street": [
+                      "KN 4 Ave"
+                    ],
+                    "city": "Kigali",
+                    "countryCode": "RW"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registrant": {
+                      "$ref": "#/components/schemas/SavedRegistrant"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_registrant: the message says which detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/registrations/{id}": {
+      "get": {
+        "summary": "Get a registration",
+        "description": "Needs `dns:read`. One purchase or transfer, its latest notices and its renewals. A caller who could buy here also gets its owner.",
+        "operationId": "getRegistration",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Registration",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registration": {
+                      "$ref": "#/components/schemas/Registration"
+                    },
+                    "notices": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RegistrationNotice"
+                      }
+                    },
+                    "renewals": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RegistrationRenewal"
+                      }
+                    },
+                    "registrant": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SavedRegistrant"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Change auto-renew or WHOIS privacy",
+        "description": "Needs `dns:update`. Send either or both.",
+        "operationId": "updateRegistration",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "autoRenew": {
+                    "type": "boolean"
+                  },
+                  "privacy": {
+                    "type": "boolean"
+                  }
+                },
+                "example": {
+                  "autoRenew": true
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registration": {
+                      "$ref": "#/components/schemas/Registration"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "privacy_set_by_registry: .rw, .co.rw and .org.rw hide every owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/registrations/{id}/renew": {
+      "post": {
+        "summary": "Renew a domain",
+        "description": "Needs `dns:update`. From its current expiry. This spends money: a year's price times `years`. Asking again for the same expiry charges nothing more.",
+        "operationId": "renewRegistration",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "years": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10,
+                    "default": 1
+                  }
+                },
+                "example": {
+                  "years": 1
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "renewed: done. charged: paid, BWEZE is finishing it. failed: refused, and refunded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "registration": {
+                      "$ref": "#/components/schemas/Registration"
+                    },
+                    "renewal": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "renewed",
+                            "charged",
+                            "failed"
+                          ]
+                        },
+                        "years": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "insufficient_balance. Nothing was charged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/domains/{id}": {
+      "delete": {
+        "summary": "Detach a domain",
+        "description": "Needs `dns:delete`. Takes it off the project and off the edge. Remove its DNS records too.",
+        "operationId": "deleteDomain",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/domains/{id}/verify": {
+      "post": {
+        "summary": "Verify a domain",
+        "description": "Needs `dns:read`. Reads both DNS records again through public resolvers.",
+        "operationId": "verifyDomain",
+        "tags": [
+          "domains"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "domain": {
+                      "$ref": "#/components/schemas/CustomDomain"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/analytics": {
+      "get": {
+        "summary": "Get a project's traffic",
+        "description": "Needs `deployment:read`. Views, visitors, top paths and views per day.",
+        "operationId": "projectAnalytics",
+        "tags": [
+          "projects"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Look-back window (default 30, max 90)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Analytics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "analytics": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/blueprint": {
+      "get": {
+        "summary": "List blueprint runs",
+        "description": "Needs `deployment:read`. Newest first: each push that carried a bweze.json, and each plan or apply sent here, with its steps (env keys, never values), notes and failures.",
+        "operationId": "listBlueprintRuns",
+        "tags": [
+          "blueprints"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "runs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BlueprintRun"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Plan or apply a blueprint",
+        "description": "Needs `deployment:read` to plan and `deployment:update` with `apply: true`. The blueprint's services build from the project's repository and branch unless repo and branch are sent. Schema: https://docs.bweze.com/schemas/bweze.json. 422 when bweze.json is invalid (the run's errors say why).",
+        "operationId": "runBlueprint",
+        "tags": [
+          "blueprints"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "blueprint": {
+                    "version": 1,
+                    "services": [
+                      {
+                        "name": "web",
+                        "port": 3000,
+                        "start": "node server.js"
+                      }
+                    ]
+                  },
+                  "apply": false
+                },
+                "required": [
+                  "blueprint"
+                ],
+                "properties": {
+                  "blueprint": {
+                    "description": "The contents of bweze.json, as an object or a string."
+                  },
+                  "apply": {
+                    "type": "boolean",
+                    "description": "Run the plan (default false: plan only)."
+                  },
+                  "repo": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "branch": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "$ref": "#/components/schemas/BlueprintRun"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "bweze.json is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "$ref": "#/components/schemas/BlueprintRun"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/cron": {
+      "get": {
+        "summary": "List scheduled URLs",
+        "description": "Needs `deployment:read`. Calls to a URL on a schedule.",
+        "operationId": "listCronJobs",
+        "tags": [
+          "cron-and-firewall"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Jobs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/CronJob"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Schedule a URL",
+        "description": "Needs `deployment:create`. Calls `target_url` on `schedule`: five fields, in UTC.",
+        "operationId": "createCronJob",
+        "tags": [
+          "cron-and-firewall"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "name": "Nightly report",
+                  "schedule": "0 2 * * *",
+                  "target_url": "https://my-app.bweze.app/api/report"
+                },
+                "required": [
+                  "name",
+                  "schedule",
+                  "target_url"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "schedule": {
+                    "type": "string"
+                  },
+                  "target_url": {
+                    "type": "string",
+                    "format": "uri"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/CronJob"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/exec": {
+      "post": {
+        "summary": "Run a terminal command",
+        "description": "Needs `terminal:exec`. Runs a one-shot command inside the project's running container and returns its output. Secret tokens only. 30s timeout, output capped at 256KB. 403 `disabled` while BWEZE has Terminal commands turned off.",
+        "operationId": "execCommand",
+        "tags": [
+          "projects"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "command": "node scripts/check.js"
+                },
+                "required": [
+                  "command"
+                ],
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "description": "The command to run (trimmed; max 8192 chars)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Command output",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Public terminal exec disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No running container - deploy first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/services": {
+      "get": {
+        "summary": "List services",
+        "description": "Needs `deployment:read`.",
+        "operationId": "listProjectServices",
+        "tags": [
+          "services"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Services",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "services": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Service"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/services/{id}": {
+      "get": {
+        "summary": "Get a service",
+        "description": "Needs `deployment:read`. Scoped by the service's project: 403 token_resource_denied outside the token's projects; a service in no project needs a token that covers every project.",
+        "operationId": "getService",
+        "tags": [
+          "services"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Service",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "$ref": "#/components/schemas/Service"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update a service",
+        "description": "Needs `deployment:update`. Only the fields sent change; null or \"\" clears a command (a cron job keeps needing one). 400 invalid_port for a worker or cron job's port, invalid_cron_schedule for a bad schedule or a schedule on anything but a cron job.",
+        "operationId": "updateService",
+        "tags": [
+          "services"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "$ref": "#/components/schemas/Service"
+                    },
+                    "changed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid setting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/services/{id}/jobs": {
+      "get": {
+        "summary": "List job runs",
+        "description": "Needs `deployment:read`. Pre-deploy commands, one-off jobs and cron runs, newest first. A cron job also gets its schedule and next three run times (UTC).",
+        "operationId": "listJobRuns",
+        "tags": [
+          "services"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            },
+            "description": "1 to 200 (default 50)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/JobRun"
+                      }
+                    },
+                    "cron": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "schedule": {
+                          "type": "string"
+                        },
+                        "timeout_seconds": {
+                          "type": "integer"
+                        },
+                        "next": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Run a job",
+        "description": "Needs `terminal:exec`. A new instance with the release's image, environment variables and secrets runs the command as /bin/sh -c and is stopped at its time limit. Secret tokens only. At most 3 at once per service (429 too_many_jobs); 409 not_deployed before the first deploy; 402 workspace_suspended while hosting is stopped. Billed like the service while it runs.",
+        "operationId": "runJob",
+        "tags": [
+          "services"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "command": "npm run migrate",
+                  "timeout_seconds": 600
+                },
+                "required": [
+                  "command"
+                ],
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "description": "Max 4096 chars."
+                  },
+                  "timeout_seconds": {
+                    "type": "integer",
+                    "description": "60 to 43200 (default 3600)."
+                  },
+                  "max_attempts": {
+                    "type": "integer",
+                    "description": "1 to 10 (default 1). A failed attempt is retried after 30 s, then 1, 2, 4... minutes."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/JobRun"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not deployed yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many jobs running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/services/{id}/jobs/{jobId}": {
+      "get": {
+        "summary": "Get a job run and its logs",
+        "description": "Needs `deployment:read`. Lines after ?after=<line id>, up to 2000, oldest first. To follow a run, call again with the last id until job.status is succeeded, failed or cancelled and no lines come back.",
+        "operationId": "getJobRun",
+        "tags": [
+          "services"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Run and lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/JobRun"
+                    },
+                    "logs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/JobLogLine"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/services/{id}/jobs/{jobId}/cancel": {
+      "post": {
+        "summary": "Stop a job run",
+        "description": "Needs `terminal:exec`. The command is killed. 409 not_cancellable for a pre-deploy command, already_finished for a run that ended.",
+        "operationId": "cancelJobRun",
+        "tags": [
+          "services"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stopped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job": {
+                      "$ref": "#/components/schemas/JobRun"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not cancellable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/cron/{id}": {
+      "patch": {
+        "summary": "Turn a scheduled URL on or off",
+        "description": "Needs `deployment:update`. Turns the schedule on or off.",
+        "operationId": "setCronEnabled",
+        "tags": [
+          "cron-and-firewall"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "enabled": false
+                },
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a scheduled URL",
+        "description": "Needs `deployment:delete`. It stops being called.",
+        "operationId": "deleteCronJob",
+        "tags": [
+          "cron-and-firewall"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects/{id}/firewall": {
+      "get": {
+        "summary": "List firewall rules",
+        "description": "Needs `deployment:read`. IP ranges the project allows or blocks.",
+        "operationId": "listFirewallRules",
+        "tags": [
+          "cron-and-firewall"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rules": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FirewallRule"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a firewall rule",
+        "description": "Needs `deployment:create`. `cidr` is one address or a range.",
+        "operationId": "createFirewallRule",
+        "tags": [
+          "cron-and-firewall"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "action": "block",
+                  "cidr": "203.0.113.0/24",
+                  "note": "Scraper"
+                },
+                "required": [
+                  "action",
+                  "cidr"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "allow",
+                      "block"
+                    ]
+                  },
+                  "cidr": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "$ref": "#/components/schemas/FirewallRule"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/firewall/{id}": {
+      "delete": {
+        "summary": "Delete a firewall rule",
+        "description": "Needs `deployment:delete`. It stops applying.",
+        "operationId": "deleteFirewallRule",
+        "tags": [
+          "cron-and-firewall"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/backends": {
+      "get": {
+        "summary": "List backends",
+        "description": "Needs `backend:read`. A backend-scoped token sees only its backends.",
+        "operationId": "listBackends",
+        "tags": [
+          "backends"
+        ],
+        "responses": {
+          "200": {
+            "description": "Backends",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "backends": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Backend"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a backend",
+        "description": "Needs `backend:create`. It starts at once: GET /v1/backends/{id} says when it is running. A token limited to certain backends cannot (token_resource_denied).",
+        "operationId": "createBackend",
+        "tags": [
+          "backends"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "name": "my-backend"
+                },
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "2-31 chars: lowercase letters, digits, hyphens."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "backend": {
+                      "$ref": "#/components/schemas/Backend"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "plan_limit: the plan has no room for another backend",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/backends/{id}": {
+      "get": {
+        "summary": "Get a backend",
+        "description": "Needs `backend:read`. The backend, and `status`: starting, running:healthy, degraded, exited:unhealthy or exited.",
+        "operationId": "getBackend",
+        "tags": [
+          "backends"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Backend",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "backend": {
+                      "$ref": "#/components/schemas/Backend"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete a backend and its data",
+        "description": "Needs `backend:delete`. `confirm` must be the backend's name. It goes offline at once; its data is removed after a final backup.",
+        "operationId": "deleteBackend",
+        "tags": [
+          "backends"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "example": {
+                  "confirm": "my-backend"
+                },
+                "required": [
+                  "confirm"
+                ],
+                "properties": {
+                  "confirm": {
+                    "type": "string",
+                    "description": "Must equal the backend's name."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "confirmation_required: `confirm` is not the backend's name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/backends/{id}/deploy": {
+      "post": {
+        "summary": "Start or restart a backend",
+        "description": "Needs `backend:create`. Starts it when stopped, restarts it when running.",
+        "operationId": "deployBackend",
+        "tags": [
+          "backends"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deploying",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/backends/{id}/keys": {
+      "get": {
+        "summary": "Get a backend's keys",
+        "description": "Needs `backend:create`. Its URL, anon and service-role keys, and Postgres password: treat them as secrets.",
+        "operationId": "getBackendKeys",
+        "tags": [
+          "backends"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "$ref": "#/components/schemas/BackendKeys"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

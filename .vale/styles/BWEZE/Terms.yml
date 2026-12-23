@@ -1,0 +1,9 @@
+extends: substitution
+message: "Write '%s' instead of '%s' (STYLE.md, Words)."
+level: error
+ignorecase: true
+swap:
+  'text messages?': SMS
+  'sender names?': sender ID
+  'utilize': use
+  'in order to': to

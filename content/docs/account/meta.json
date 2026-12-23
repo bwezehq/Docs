@@ -1,0 +1,18 @@
+{
+  "title": "Account & billing",
+  "description": "Workspaces, tokens, wallets",
+  "icon": "Wallet",
+  "root": true,
+  "pages": [
+    "index",
+    "---Guides---",
+    "api-tokens",
+    "sign-in-with-bweze",
+    "---Concepts---",
+    "workspaces",
+    "billing",
+    "---Reference---",
+    "pricing",
+    "[TriangleAlert][Error codes](/api/errors#money)"
+  ]
+}

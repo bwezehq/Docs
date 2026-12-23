@@ -1,0 +1,22 @@
+name: Something is missing
+description: A guide, a concept or a reference that the docs do not have.
+labels: ["new page"]
+body:
+  - type: dropdown
+    id: product
+    attributes:
+      label: Product
+      options: [Deploy, SMS, Domains, Account and billing, API, CLI, Not sure]
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What were you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: looked
+    attributes:
+      label: Where did you look first?
+      description: Pages you read or words you searched for. It tells us where the answer should be.

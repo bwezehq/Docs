@@ -1,0 +1,129 @@
+---
+title: Starter templates
+description: Ready-made apps wired to a backend through @bweze/platform. bweze create --template downloads one, creates its backend and fills in the keys.
+icon: LayoutTemplate
+---
+
+Each template is a complete app that talks to a [backend](/deploy/backends) through
+[`@bweze/platform`](/deploy/frameworks/nextjs), with sign-in already working.
+
+| Template | Built with | What it does |
+| --- | --- | --- |
+| `react` | React 19, Vite, React Router, Tailwind CSS | Email and password, Google and GitHub sign-in, a protected page with a todo list |
+| `nextjs` | Next.js 16 App Router, Tailwind CSS | The same, with sign-in in Server Actions and the session in httpOnly cookies |
+| `chatbot` | Next.js 16, shadcn/ui | AI chat: streamed replies, chat history per user, image, PDF and text attachments |
+| `crm` | Next.js 16, shadcn/ui | Sales CRM: scored leads, a drag-and-drop pipeline, clients, projects, follow-ups |
+| `e-commerce` | Next.js 16, shadcn/ui | A store: catalog, cart, saved addresses, orders and Stripe Checkout run by the backend |
+| `todo` | Next.js 16 | The smallest app: a to-do list on one table, no sign-in |
+
+## Create a project from one
+
+```npm
+npx bweze create --template nextjs
+```
+
+The CLI then:
+
+1. Creates a project with its backend in your workspace, waits until it is
+   running, and links the new folder to it (`.bweze/project.json`).
+2. Downloads the template from `https://docs.bweze.com/templates`, and
+   refuses it unless its SHA-256 matches `templates/index.json`.
+3. Writes `.env.local` from the template's `.env.example`, with the
+   backend's URL and anon key filled in.
+4. Runs the template's `db/init.sql` on the backend, if it has
+   one: the tables, row-level security policies, storage buckets and seed data
+   the app needs (`chatbot`, `crm`, `e-commerce`, `todo`).
+5. Installs the BWEZE [agent skills](/mcp#skills) and runs `npm install`.
+6. Asks whether to deploy now. Answer **No**: that step does not work on
+   backends hosted by BWEZE yet. [Deploy from Git](/deploy/git) instead.
+
+Then `cd` into the folder and `npm run dev`. The
+[quickstart](/deploy/quickstart) walks through all of it, deploy included.
+
+The new folder takes the project's name unless you give another at the
+prompt. With `--json` the CLI asks nothing: `--name` is required, and
+`--org-id` too if you belong to more than one workspace.
+
+For a project that already exists,
+`bweze link --project-id <id> --template <name>` makes a `bweze-<name>`
+folder (you can rename it at the prompt), links it to that project and
+downloads the template into it.
+
+<Callout title="db/init.sql and bweze db migrations">
+  `db/init.sql` runs once, when the project is created. It stays out of
+  `migrations/`, which `bweze db migrations` keeps for numbered files
+  (`<version>_<name>.sql`): put later schema changes there.
+</Callout>
+
+### Environment variables
+
+| Template | Variables |
+| --- | --- |
+| `react` | `VITE_BWEZE_URL`, `VITE_BWEZE_ANON_KEY` (read at build time) |
+| Next.js templates | `NEXT_PUBLIC_BWEZE_URL`, `NEXT_PUBLIC_BWEZE_ANON_KEY`; `NEXT_PUBLIC_APP_URL` (all but `todo`), the app's public URL, used for sign-in and checkout redirects |
+
+Set the same variables on the service when you [deploy](/deploy/git), with
+`NEXT_PUBLIC_APP_URL` set to the service's public URL, and add
+`<that URL>/auth/callback` to the backend's allowed redirect URLs under
+**Authentication** so Google and GitHub sign-in can come back.
+
+### The chatbot's model
+
+The chatbot calls the backend's AI endpoints by default. Hosted backends do
+not run an AI gateway, so there point it at any OpenAI-compatible API
+instead:
+
+```bash
+AI_PROVIDER=openai-compatible
+AI_API_KEY=sk-...
+AI_BASE_URL=https://openrouter.ai/api/v1   # the default
+```
+
+### The store's payments
+
+`e-commerce` takes payment through the backend's Stripe integration, so your
+Stripe secret key stays on the backend:
+
+```bash
+bweze payments stripe config set --environment test         # asks for a Stripe test key
+bweze payments stripe webhooks configure --environment test
+```
+
+Its catalog is seeded by `db/init.sql`; create a Stripe product and price for
+each item with `bweze payments stripe products create` and `prices create`, as
+its README shows. A paid checkout session marks the order paid, takes the
+items off inventory and empties the cart, all in a database trigger.
+
+## Better Auth instead of the backend's auth
+
+```npm
+npx bweze create --template nextjs --auth better-auth
+```
+
+`--auth better-auth` lays an overlay over the `nextjs` template (or over any
+Next.js app with a `src/` folder, with `bweze link --auth better-auth`):
+[Better Auth](https://www.better-auth.com) runs in your app, and a route
+signs a short-lived JWT with the backend's JWT secret, so requests to the
+backend act as the signed-in user and row-level security reads them with
+`public.requesting_user_id()`.
+
+Better Auth keeps its tables in a Postgres it connects to itself
+(`DATABASE_URL`). A hosted backend's Postgres is not reachable from outside
+it, so on a hosted backend give it a Postgres of your own, or use
+[Bweze Auth](/deploy/bweze-auth): Better Auth run inside the backend, with nothing
+to host.
+
+## Without the CLI
+
+Every template is a plain archive. Its checksum is in
+[`index.json`](https://docs.bweze.com/templates/index.json):
+
+```bash
+curl -fsSLO https://docs.bweze.com/templates/react.tar.gz
+tar -xzf react.tar.gz && cd react
+cp .env.example .env.local   # then fill in the backend's URL and anon key
+npm install && npm run dev
+```
+
+The templates are Apache-2.0 licensed; each carries its `LICENSE` and
+`NOTICE`.

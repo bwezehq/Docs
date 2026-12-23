@@ -1,0 +1,265 @@
+---
+title: USSD
+description: Apps that answer a code people dial on any phone - a menu BWEZE runs for you, or your server answering CON and END like Africa's Talking. 15 RWF a session, free in the simulator.
+icon: Smartphone
+---
+
+USSD is the menu a person gets when they dial a code like `*000*10#` on any
+phone, smartphone or not, with no data. A **USSD app** answers one code. Each
+dial is a **session**: the app shows a screen, the person answers, the app
+shows the next screen, until a last screen closes it.
+
+An app answers in one of two ways:
+
+- **Menu**: you build the screens in the dashboard (or send them as JSON) and
+  BWEZE runs them. No server needed. A screen can call your URL when it needs
+  your data.
+- **Callback**: BWEZE posts every step to your server and shows what it answers,
+  `CON …` or `END …`, the same contract as Africa's Talking.
+
+Test either one free in the **phone simulator** (SMS › USSD › your app), from
+the API or with `bweze sms ussd simulate`.
+
+<Callout type="warn" title="Carriers are being connected">
+Apps work in the simulator today. Sessions from MTN and Airtel phones start
+once BWEZE's shared USSD code is assigned by RURA and the networks' gateways
+are connected; this page will say so when they are.
+</Callout>
+
+## Codes
+
+| Kind | What people dial | When it works |
+| --- | --- | --- |
+| Extension of BWEZE's code | `*000*10#`, `*000*11#`, … (one extension per app, from 10) | At once |
+| Your own code | The code RURA assigned to you, like `*123#` | At once in the simulator; on phones once BWEZE connects it at the networks |
+
+`*000#` stands for BWEZE's shared code until RURA assigns it; the dashboard and
+the API always show the code to dial. A person can answer the first screens in
+the dial itself: `*000*10*1#` dials extension 10 and answers `1` to its first
+screen.
+
+A workspace has up to 20 USSD apps. Pausing an app keeps its menu and makes its
+code answer that the service is not available.
+
+## Callback apps
+
+BWEZE posts to your URL every time the person dials or answers, and waits up to
+**5 seconds**. The body is form-encoded by default (exactly Africa's Talking's
+fields, so an existing handler works), or JSON if you set
+`payloadFormat: "json"`:
+
+| Field | What it is |
+| --- | --- |
+| `sessionId` | The session's id: the same for every post in one dial |
+| `serviceCode` | What the person dialled, like `*000*10#` |
+| `phoneNumber` | Their number, like `+250788123456` |
+| `text` | Every answer so far joined with `*`; empty on the first post |
+| `networkCode` | `63510` MTN, `63514` Airtel, `99999` simulator |
+| `network` | `mtn`, `airtel` or `simulator` |
+| `hop` | The screen your answer will be: `1` on the first post, then `2`, `3`… |
+
+Answer `200` with plain text:
+
+- `CON <screen>` shows the screen and waits for the next answer.
+- `END <screen>` shows the screen and closes the session.
+
+A screen holds **182 characters**; longer text is cut. Anything else (another
+status, no `CON`/`END`, a timeout, an address BWEZE cannot reach) ends the
+session with an apology to the person, and the session shows why
+(`callback_http_error`, `callback_invalid_answer`, `callback_timeout`,
+`callback_unreachable`).
+
+<Callout title="Needs the next @bweze/sms">
+`ussdCon`, `ussdEnd`, `verifyUssdCallback` and `sms.ussd` come in the first
+`@bweze/sms` release after 0.1.0. Until it is on npm, call the
+[API](#api) directly and check signatures as in
+[Webhooks](/sms/webhooks#check-the-signature): the headers are the same.
+</Callout>
+
+```ts
+import express from 'express';
+import { ussdCon, ussdEnd, verifyUssdCallback } from '@bweze/sms';
+
+const app = express();
+
+app.post('/ussd', express.text({ type: '*/*' }), async (req, res) => {
+  // Throws unless BWEZE signed this body with your app's secret.
+  const ussd = await verifyUssdCallback(req.body, req.headers, process.env.USSD_SECRET!);
+  res.type('text/plain');
+  if (ussd.text === '') return res.send(ussdCon('Welcome to Shopa\n1. My balance\n2. Help'));
+  if (ussd.text === '1') return res.send(ussdEnd('Your balance is 5,000 RWF.'));
+  if (ussd.text === '2') return res.send(ussdEnd('Call 0788 000 000.'));
+  res.send(ussdEnd('Invalid choice.'));
+});
+```
+
+### Signatures
+
+Every post is signed with the app's **secret** (`whsec_…`, shown once when you
+make the app; make a new one in the app's settings or with
+`POST /v1/ussd/apps/{id}/secret`). The headers are the same as for
+[webhooks](/sms/webhooks#check-the-signature): `webhook-id`, `webhook-timestamp`
+and `webhook-signature`, an HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`.
+`verifyUssdCallback` checks them and reads the body in either format. Check
+before you trust a post: anyone can send your URL a form.
+
+What a person typed into a callback app is yours to keep: BWEZE clears the
+session's `text` when it ends.
+
+## Menu apps
+
+A menu is a set of **screens** (nodes) with ids, and the id of the first one:
+
+```json
+{
+  "start": "welcome",
+  "nodes": {
+    "welcome": {
+      "type": "menu",
+      "text": "Welcome to Shopa",
+      "options": [
+        { "key": "1", "label": "Track my order", "next": "ask_order" },
+        { "key": "2", "label": "Opening hours", "next": "hours" }
+      ]
+    },
+    "ask_order": {
+      "type": "input",
+      "text": "Enter your order number:",
+      "variable": "order",
+      "format": "number",
+      "next": "lookup"
+    },
+    "lookup": {
+      "type": "action",
+      "url": "https://shopa.rw/ussd/order",
+      "next": "status",
+      "onError": "not_found"
+    },
+    "status": { "type": "end", "text": "Order {{order}}: {{status}}." },
+    "not_found": { "type": "end", "text": "We could not find order {{order}}." },
+    "hours": { "type": "end", "text": "Open 8am to 8pm. Dial {{serviceCode}} any time." }
+  }
+}
+```
+
+| Type | Fields | What it does |
+| --- | --- | --- |
+| `menu` | `text`, `options` (1 to 12 of `{ key, label, next }`) | Shows the text and numbered options; a wrong key shows the screen again with "Invalid choice." |
+| `input` | `text`, `variable`, `next`, optional `format` (`text`, `number`, `phone`), `minLength`, `maxLength`, `sensitive`, `error` | Asks a question and keeps the answer in `variable` |
+| `action` | `url`, `next`, optional `onError` | Posts to your URL, then goes on (shows nothing itself) |
+| `end` | `text` | The last screen |
+
+Texts can use `{{name}}` for any variable a screen kept or an action set, plus
+`{{phoneNumber}}` and `{{serviceCode}}`. A menu has up to 200 screens.
+
+Mark an input `sensitive` for a PIN or the like: BWEZE drops it from the
+session when the session ends. Other answers are kept 30 days on the session,
+then cleared.
+
+### Actions
+
+An `action` screen posts JSON to its URL, signed like a callback:
+
+```json
+{
+  "sessionId": "…",
+  "serviceCode": "*000*10#",
+  "phoneNumber": "+250788123456",
+  "network": "mtn",
+  "networkCode": "63510",
+  "variables": { "order": "1042" }
+}
+```
+
+Answer `2xx` with JSON (or nothing) within 5 seconds:
+
+| Field | Effect |
+| --- | --- |
+| `variables` | Values to keep, like `{ "status": "on its way" }`, for later screens |
+| `next` | The id of the screen to go to instead of the action's `next` |
+| `end` | Close the session with this text instead |
+
+If the action fails or times out, the menu goes to `onError`, or ends with an
+apology when there is none.
+
+### Drafts and publishing
+
+Saving a menu keeps a draft; **publishing** puts it live, and new sessions run
+it from the next dial (a session already running finishes on the version it
+started with). BWEZE checks the menu when you save it and answers
+`400 invalid_ussd_menu` with a `problems` list: a screen over 182 characters,
+an option leading to a screen that does not exist, and so on. The simulator runs
+the published menu.
+
+## Billing
+
+A session from a phone costs **15 RWF**, billed once from the SMS wallet
+(`ussd_session` on the [price list](/account/pricing)). An app on BWEZE's shared code
+has no setup or monthly fee.
+
+- BWEZE holds the price when the person dials and charges it when the session
+  ends, if your app showed them at least one screen.
+- A session your app never answered (it was paused, the callback failed at
+  once) is not charged.
+- With an empty SMS wallet, the dial answers that the service is not available
+  and nothing is charged (`insufficient_balance` on the session).
+
+Simulator sessions are always free.
+
+## Sessions and events
+
+Sessions are listed in the dashboard and by `GET /v1/ussd/sessions`
+(`?appId=`, `?state=`, `?limit=`, `?before=` cursor), newest first. A session's
+`state` is `active`, `completed` (an `END` screen), `cancelled` (the person
+hung up), `timed_out` (no answer for 90 seconds) or `failed` (with an
+`errorCode`). `GET /v1/ussd/stats?period=24h|7d|30d` counts them.
+
+When a session ends, [webhook endpoints](/sms/webhooks) subscribed to
+`ussd.session.ended` get its `id`, `appId`, `network`, `phoneNumber`,
+`serviceCode`, `state`, `screens`, `variables` (sensitive inputs left out),
+`errorCode`, `startedAt` and `endedAt`.
+
+## API
+
+All under `https://api.bweze.com/v1/ussd`, with a secret token (`bw_sk_…`):
+`message:read` to read, `message:send` to change apps and simulate.
+
+| Call | What it does |
+| --- | --- |
+| `GET /apps` | Your apps and the shared code (`sharedCode`) |
+| `POST /apps` | Make one: `{ name, mode: "menu" \| "callback", callbackUrl?, payloadFormat?, serviceCode?, extension?, menu? }`. Leave out `serviceCode` for an extension of the shared code (the next free one, or `extension`); a menu app without `menu` starts with a published sample. Answers the app with its `secret`, once |
+| `GET /apps/{id}` | One app, with its draft `menu` and `publishedMenu` |
+| `PATCH /apps/{id}` | `name`, `mode`, `callbackUrl`, `payloadFormat`, or `status: "paused"` / `"active"` |
+| `DELETE /apps/{id}` | Delete it; its code stops answering at once |
+| `PUT /apps/{id}/menu` | `{ menu, publish? }`: save the menu, and publish it with `publish: true` |
+| `POST /apps/{id}/publish` | Publish the saved menu |
+| `POST /apps/{id}/secret` | A new signing secret; the old one stops at once |
+| `GET /sessions`, `GET /sessions/{id}` | Sessions |
+| `GET /stats` | Sessions by how they ended |
+| `POST /simulate` | The phone simulator, below |
+
+### The simulator
+
+`POST /v1/ussd/simulate` dials with `{ "serviceCode": "*000*10#" }` (or
+`{ "appId": "…" }`, and an optional `phoneNumber`), then answers with
+`{ "sessionId": "…", "input": "1" }`; `{ "sessionId": "…", "end": true }`
+hangs up. Each call answers one screen:
+
+```json
+{
+  "sessionId": "…",
+  "action": "continue",
+  "text": "Welcome to Shopa\n1. Track my order\n2. Opening hours",
+  "state": "active",
+  "screens": 1,
+  "serviceCode": "*000*10#",
+  "errorCode": null
+}
+```
+
+In code, `sms.ussd.simulate(…)` with `@bweze/sms` (after 0.1.0); from a
+terminal:
+
+```bash
+bweze sms ussd simulate '*000*10#' --input 1 --input 1042 --json
+```

@@ -1,0 +1,208 @@
+---
+title: Messaging webhooks
+description: BWEZE posts delivery reports, replies and Verify results to your server, signed the Standard Webhooks way and retried for about a day.
+icon: Webhook
+---
+
+A webhook endpoint is a URL on your server that BWEZE posts events to: a
+message's new status, a message someone sent you, a verification approved or
+failed. With them your app can hold a two-way conversation without polling.
+
+## Add an endpoint
+
+Owners, admins and developers add endpoints under **SMS › Webhooks** in
+the BWEZE dashboard:
+
+1. Enter the URL, choose the events (or all of them), and add a description
+   if you like.
+2. Copy the signing secret (`whsec_...`). **It is shown once**; BWEZE keeps
+   it encrypted and never shows it again. Store it on your server, such as
+   `BWEZE_WEBHOOK_SECRET`.
+
+A workspace has at most 10 endpoints. The page lists each endpoint's recent
+deliveries: the event, attempts, the last HTTP status and error. To change an
+endpoint's secret or URL, delete it and add it again.
+
+The URL must:
+
+- use `https`;
+- hold no user name or password (check the signature instead);
+- reach a public address. Every delivery checks the address it actually
+  connects to and refuses private, loopback, link-local, shared and reserved
+  ranges, so DNS cannot point it inside BWEZE's network.
+
+Redirects are not followed.
+
+## Events
+
+Every delivery is a JSON `POST` with the same envelope:
+
+```json
+{ "type": "message.status", "timestamp": "2026-11-27T09:12:04.512Z", "data": { } }
+```
+
+| Event | Sent when |
+| --- | --- |
+| `message.status` | A message moves forward: `sent` when the carrier or WhatsApp takes it, then `delivered`, `read`, `failed`, `rejected` or `expired` from its delivery reports |
+| `message.received` | Someone sends your workspace a message ([Replies](/sms/messaging#replies---get-v1messagesinbound)) |
+| `verification.status` | A [Verify](/sms/verify) verification is approved, fails after five wrong codes, expires, or is cancelled |
+| `sender_id.status` | RURA, MTN or Airtel answers on one of your [sender IDs](/sms/sender-ids#review), or you submit one. `data` has its `id`, `name`, `status`, `networks` and `authorities` |
+
+### `message.status`
+
+```json
+{
+  "type": "message.status",
+  "timestamp": "2026-11-27T09:10:02.118Z",
+  "data": {
+    "id": "...",
+    "channel": "whatsapp",
+    "to": "+250788123456",
+    "status": "failed",
+    "errorCode": "whatsapp_131026",
+    "errorMessage": "Message undeliverable."
+  }
+}
+```
+
+Each status comes once per message. `sent` comes from the send itself, as
+soon as the carrier or WhatsApp takes the message; a message that waits in the
+queue gets it when it goes out. `errorCode` and `errorMessage` come with a
+failure that has a reason. `fallbackOf` is set on an attempt a
+[fallback](/sms/messaging#channels-and-fallback) sent, and `verificationId`
+on a message that carried a Verify code. A send that fails outright answers
+with an error and sends no event.
+
+### `message.received`
+
+```json
+{
+  "type": "message.received",
+  "timestamp": "2026-11-27T09:14:31.240Z",
+  "data": {
+    "id": "...",
+    "channel": "whatsapp",
+    "from": "+250788123456",
+    "to": "...",
+    "body": "Yes, 3pm works",
+    "receivedAt": "2026-11-27T09:14:31.000Z",
+    "inReplyTo": "..."
+  }
+}
+```
+
+`to` is the number they wrote to. `number` (`{ id, number, keyword }`) is set
+when it came to a number or keyword you [lease](/sms/inbound-numbers#where-incoming-sms-go).
+`inReplyTo` is set when the person replied
+to one of your messages and WhatsApp says which. `optOut` is `true` when the
+message opted the number out (STOP), `false` when it opted back in (START);
+see [Opt-out](/sms/messaging#opt-out).
+
+### `verification.status`
+
+```json
+{
+  "type": "verification.status",
+  "timestamp": "2026-11-27T09:11:15.003Z",
+  "data": { "id": "...", "to": "+250788123456", "status": "approved", "appId": null }
+}
+```
+
+`status` is one of:
+
+| `status` | When |
+| --- | --- |
+| `approved` | A check with the right code |
+| `failed` | The fifth wrong code |
+| `expired` | The code's time ran out before a right check. It comes within a minute of the expiry, or at once when your app asks about the verification |
+| `canceled` | Your app cancelled it (`POST /v1/verify/{id}/cancel`) |
+
+Each comes once. A start that BWEZE refused (for example
+`402 insufficient_balance`) never had a verification for your app to follow,
+so it sends no event.
+
+## Check the signature
+
+Each delivery carries three headers, as the
+[Standard Webhooks](https://www.standardwebhooks.com) spec sets out:
+
+| Header | What it is |
+| --- | --- |
+| `webhook-id` | The delivery's id: the same on every retry |
+| `webhook-timestamp` | When this attempt was signed, in Unix seconds |
+| `webhook-signature` | `v1,` and the base64 HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}` |
+
+The HMAC key is your secret without its `whsec_` prefix, base64-decoded. The
+header may hold several signatures separated by spaces; accept the request if
+any one matches. Refuse a timestamp more than 5 minutes from your clock, so
+an old delivery cannot be replayed. Sign the **raw** body exactly as it
+arrived, not JSON you parsed and wrote out again.
+
+In Node, with nothing to install:
+
+```js title="bweze-webhook.mjs"
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+/** The event, or an error if the request did not come from BWEZE. */
+export function verifyBwezeWebhook(rawBody, headers, secret) {
+  const id = headers["webhook-id"];
+  const timestamp = headers["webhook-timestamp"];
+  const seconds = Number(timestamp);
+  if (!id || !Number.isFinite(seconds) || Math.abs(Date.now() / 1000 - seconds) > 300) {
+    throw new Error("Webhook timestamp missing or too old.");
+  }
+  const key = Buffer.from(secret.replace(/^whsec_/, ""), "base64");
+  const mac = createHmac("sha256", key).update(`${id}.${timestamp}.${rawBody}`).digest("base64");
+  const expected = Buffer.from(`v1,${mac}`);
+  const matches = String(headers["webhook-signature"] ?? "")
+    .split(" ")
+    .some((signature) => {
+      const got = Buffer.from(signature);
+      return got.length === expected.length && timingSafeEqual(got, expected);
+    });
+  if (!matches) throw new Error("Webhook signature does not match.");
+  return JSON.parse(rawBody);
+}
+```
+
+```js title="server.mjs"
+import { createServer } from "node:http";
+import { verifyBwezeWebhook } from "./bweze-webhook.mjs";
+
+createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const rawBody = Buffer.concat(chunks).toString("utf8");
+
+  let event;
+  try {
+    event = verifyBwezeWebhook(rawBody, req.headers, process.env.BWEZE_WEBHOOK_SECRET);
+  } catch {
+    res.writeHead(401).end();
+    return;
+  }
+  res.writeHead(204).end(); // answer first, then do the work
+
+  if (event.type === "message.received") {
+    console.log(`${event.data.from} wrote: ${event.data.body}`);
+  }
+}).listen(8788);
+```
+
+Any Standard Webhooks library checks these signatures too, such as the
+`standardwebhooks` package for JavaScript or Python.
+
+## Answer, retries and duplicates
+
+- **Answer with any `2xx` within 10 seconds.** Anything else, a redirect, or
+  no answer in 10 seconds counts as a failure. Do slow work after you answer.
+- **Failures are retried** 5 seconds, 30 seconds, 2 minutes, 10 minutes, 30
+  minutes, 1 hour, 3 hours, 6 hours and 12 hours after each failed attempt:
+  10 attempts over about 23 hours. After the last, the delivery is given up.
+  The endpoint's deliveries show the attempts so far and the last error.
+- **Expect duplicates.** BWEZE queues each event once per endpoint, but a
+  delivery your server took and answered too slowly comes again. It keeps its
+  `webhook-id`, so skip ids you have seen.
+- **Expect any order.** Events are not sent in order. A message's status only
+  moves forward (`sent`, then `delivered` or a failure, then `read`), so keep
+  the furthest one you have seen.

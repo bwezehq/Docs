@@ -1,0 +1,5 @@
+{
+  "title": "Framework guides",
+  "icon": "Layers",
+  "pages": ["nextjs", "react", "vue", "nuxt", "svelte"]
+}

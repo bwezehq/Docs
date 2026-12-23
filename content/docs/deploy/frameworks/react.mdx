@@ -1,0 +1,179 @@
+---
+title: React
+description: Sign users in and read their data from a BWEZE backend in a React app built with Vite, using @bweze/platform.
+icon: Atom
+---
+
+This guide builds a React page where a user signs in and keeps notes in
+their [backend](/deploy/backends). It runs entirely in the browser: the SDK keeps
+the access token in memory and the refresh token in an httpOnly cookie the
+backend sets.
+
+Starting from scratch? `npx bweze create --template react` gives you this
+wired up, with React Router, a protected route, password reset and Google and
+GitHub sign-in ([Starter templates](/deploy/templates)).
+
+## 1. Create the app and install the SDK
+
+```npm
+npm create vite@latest my-app -- --template react-ts
+cd my-app
+npm install @bweze/platform
+```
+
+## 2. Connect it to your backend
+
+Take the backend's URL and anon key from its page in
+the [BWEZE dashboard](dashboard:/). The anon key is safe in browser
+code: what it can reach is limited by your row-level security policies.
+
+```bash title=".env.local"
+VITE_BWEZE_URL=https://your-backend.bweze.app
+VITE_BWEZE_ANON_KEY=anon_...
+```
+
+Vite reads these at build time, so set them on the service too when you
+[deploy](/deploy/git). Link the folder, so the CLI and your coding agent act on
+that backend:
+
+```npm
+npx bweze link --project-id <your-project-id>
+```
+
+## 3. Create a table
+
+```npm
+npx bweze db migrations new create-notes
+```
+
+Put this in the new `migrations/<version>_create-notes.sql`, then apply it
+with `npx bweze db migrations up --all`:
+
+```sql
+create table notes (
+  id uuid primary key default gen_random_uuid(),
+  owner uuid not null default auth.uid(),
+  body text not null,
+  created_at timestamptz not null default now()
+);
+alter table notes enable row level security;
+create policy "own notes" on notes for all to authenticated
+  using (owner = auth.uid()) with check (owner = auth.uid());
+grant select, insert, update, delete on notes to authenticated;
+```
+
+## 4. Create the client
+
+One client for the whole app:
+
+```ts title="src/lib/bweze.ts"
+import { createClient } from '@bweze/platform';
+
+export const bweze = createClient({
+  baseUrl: import.meta.env.VITE_BWEZE_URL,
+  anonKey: import.meta.env.VITE_BWEZE_ANON_KEY,
+});
+```
+
+## 5. Sign in and keep notes
+
+```tsx title="src/App.tsx"
+import { useEffect, useState, type FormEvent } from 'react';
+import type { UserSchema } from '@bweze/platform';
+import { bweze } from './lib/bweze';
+
+type Note = { id: string; body: string };
+
+export default function App() {
+  const [user, setUser] = useState<UserSchema | null>(null);
+  const [notes, setNotes] = useState<Note[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  // On load: restores the session from the refresh cookie, and finishes an
+  // OAuth sign-in when the URL carries one.
+  useEffect(() => {
+    bweze.auth.getCurrentUser().then(({ data }) => setUser(data.user));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    bweze.database
+      .from('notes')
+      .select('id, body')
+      .order('created_at', { ascending: false })
+      .then(({ data, error }) => (error ? setError(error.message) : setNotes(data ?? [])));
+  }, [user]);
+
+  // One form, two buttons: the one pressed says whether to sign up or in.
+  async function authenticate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const credentials = { email: String(form.get('email')), password: String(form.get('password')) };
+    const signingUp = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'up';
+    const { error } = signingUp
+      ? await bweze.auth.signUp(credentials)
+      : await bweze.auth.signInWithPassword(credentials);
+    if (error) return setError(error.message);
+    const { data } = await bweze.auth.getCurrentUser();
+    setUser(data.user);
+  }
+
+  async function addNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const body = String(new FormData(form).get('body'));
+    const { data, error } = await bweze.database.from('notes').insert([{ body }]).select('id, body');
+    if (error) return setError(error.message);
+    setNotes((current) => [...(data ?? []), ...current]);
+    form.reset();
+  }
+
+  if (!user) {
+    return (
+      <form onSubmit={authenticate}>
+        <input name="email" type="email" placeholder="Email" required />
+        <input name="password" type="password" placeholder="Password" required />
+        <button value="in">Sign in</button>
+        <button value="up">Sign up</button>
+        {error && <p>{error}</p>}
+      </form>
+    );
+  }
+
+  return (
+    <main>
+      <p>Signed in as {user.email}</p>
+      <button onClick={() => bweze.auth.signOut().then(() => setUser(null))}>Sign out</button>
+      <form onSubmit={addNote}>
+        <input name="body" placeholder="A note" required />
+        <button>Add</button>
+      </form>
+      <ul>
+        {notes.map((note) => (
+          <li key={note.id}>{note.body}</li>
+        ))}
+      </ul>
+      {error && <p>{error}</p>}
+    </main>
+  );
+}
+```
+
+`npm run dev` and open http://localhost:5173.
+
+For Google or GitHub sign-in, call
+`bweze.auth.signInWithOAuth('google', { redirectTo: window.location.origin })`
+and add that URL to the backend's allowed redirect URLs under
+**Authentication**. The browser comes back with a `bweze_code` in the URL,
+and the next `getCurrentUser()` exchanges it for a session.
+
+## Build it with your agent
+
+```bash
+npx bweze mcp install      # the BWEZE MCP server in your agents' config
+npx bweze skills install   # the BWEZE skills, which know this SDK
+```
+
+Then ask, for example: "Add a notes table with row-level security so each
+user sees only their own, and a page in this React app to add and list
+them." See [MCP and agent skills](/mcp).

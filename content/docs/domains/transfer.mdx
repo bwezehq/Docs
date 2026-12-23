@@ -1,0 +1,30 @@
+---
+title: Transfer a domain in
+description: Move a domain from another registrar to BWEZE with its transfer code. It costs one year, which the registry adds to the domain's expiry.
+icon: ArrowRightLeft
+---
+
+## Transfer a domain in - `POST /v1/registrations/transfers`
+
+Moves a domain you registered elsewhere to BWEZE. Ask your current registrar
+for the domain's transfer code (also called an auth code or EPP code), then
+send it as `authCode`, with the domain and, as for a purchase, an optional
+`projectId`, `registrant` and `privacy`. An API token needs `dns:create`.
+
+```bash
+curl -X POST https://api.bweze.com/v1/registrations/transfers \
+  -H "authorization: Bearer bw_sk_..." -H "content-type: application/json" \
+  -d '{ "domain": "mycompany.com", "authCode": "CODE_FROM_YOUR_REGISTRAR" }'
+```
+
+A transfer costs one year at the suffix's price, taken from the Domains wallet
+at once; the registry adds that year to the domain's expiry. The answer is a
+`registration` with `kind: "transfer"`. It stays `requested` until the old
+registrar lets the domain go and BWEZE completes it (by hand for now). If the
+registry refuses it, it is `failed` and the price goes back to the wallet.
+
+A transfer is refused, and nothing is charged, when the code is missing
+(`400 auth_code_required`), BWEZE does not take that suffix
+(`400 domain_not_sold`), the domain is already with BWEZE
+(`409 domain_unavailable`), and for `402 insufficient_balance`,
+`409 price_changed` and `503 purchases_paused` as for a purchase.
