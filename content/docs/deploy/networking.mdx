@@ -22,6 +22,32 @@ Every workspace runs in its own network, closed by default:
 
 BWEZE runs in one data center.
 
+## Outbound connection limits
+
+Each running instance of a service, job, function or backend, and each build,
+has its own limits on what it opens to the public internet:
+
+| What | Limit | Over the limit |
+| --- | --- | --- |
+| Open connections | 1,000 at once | A new TCP connection is refused immediately (`ECONNREFUSED` in Node.js) |
+| New connections | 100 a second on average, with bursts of up to 1,000 | The connection waits for TCP to try again, about a second later, and can time out |
+| DNS lookups sent straight to a public DNS server | 5,000 at once | Lookups over UDP are dropped |
+| UDP packets that get no reply | 5,000 a second | Packets are dropped |
+
+A connection stops counting as open soon after it closes. Traffic between your
+workspace's own services doesn't count, and neither do the requests your
+service receives. Calls to a public URL do count, including your own backend's.
+
+To stay under the limits:
+
+- Reuse connections: turn on keep-alive in your HTTP client, and share one
+  client or connection pool instead of creating one per request.
+- Cap how many requests run at once, for example when a job works through a
+  long list.
+- Retry a refused connection after a short wait that grows each time.
+
+The limits are the same on every plan and can't be raised.
+
 ## Firewall
 
 Each project has an ordered list of rules that allow or block an IP address
