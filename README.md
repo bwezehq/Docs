@@ -26,6 +26,7 @@ pnpm dev          # http://localhost:3001
 | `templates/` | The starter templates, served at `docs.bweze.com/templates` |
 | `STYLE.md`, `page-template.mdx` | How pages are written, and a page to start from |
 | `lib/moves.mjs` | Every address a page used to have, and where it went |
+| `lib/origins.mjs` | Which product's docs the front page opens on, by the BWEZE site a visitor came from |
 | `app/`, `components/`, `lib/` | The site: [Fumadocs](https://fumadocs.dev) on Next.js |
 | `scripts/`, `tests/` | The checks: links, redirects, the sidebar, the API tables, the templates |
 
