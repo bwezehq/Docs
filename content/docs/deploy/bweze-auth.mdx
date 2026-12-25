@@ -52,7 +52,8 @@ const { data } = await auth.token(); // { token: "<JWT>" }
 ```
 
 Send the JWT to the backend's API as `Authorization: Bearer <JWT>`. It is
-valid for 15 minutes; ask `/auth/token` for a new one.
+valid for 15 minutes, or [as long as you set](#sessions); ask `/auth/token` for a
+new one.
 
 ## Second factors and passkeys
 
@@ -120,6 +121,61 @@ can ask for more on one table only:
 create policy "second factor" on payouts as restrictive for all to authenticated
   using (auth.jwt() ->> 'aal' = 'aal2');
 ```
+
+## Protection
+
+Under **Authentication > Bweze Auth > Protection**. Everything there is off
+until you set it.
+
+### Captcha
+
+Choose Cloudflare Turnstile or hCaptcha and paste its secret key. Sign-up,
+sign-in with a password, and everything that sends an email or a text then
+need a solved captcha. Show the captcha in your app first, and send its answer
+with the request:
+
+```ts
+await auth.signIn.email({
+  email,
+  password,
+  fetchOptions: { headers: { 'x-captcha-response': answer } },
+});
+```
+
+Without an answer the request gets `400` with the code `MISSING_RESPONSE`.
+
+### Passwords
+
+- **Refuse leaked passwords** checks new passwords with
+  [Have I Been Pwned](https://haveibeenpwned.com/Passwords). It gets the first
+  five characters of the password's SHA-1 hash, never the password. If it can't
+  be reached, the password is accepted. Refused with `PASSWORD_COMPROMISED`.
+- You can ask for a lowercase letter, an uppercase letter, a digit or a symbol.
+  Refused with `PASSWORD_TOO_WEAK`, and the message says what is missing.
+
+These apply when a user chooses a new password. Existing passwords keep working.
+
+### Limits
+
+Set how many sign-ins, sign-ups, emails, texts and other calls one address can
+make in a minute. Many people on a mobile network share one address, so don't
+set them too low. Over the limit, a request gets `429`, and `x-retry-after`
+says how many seconds to wait.
+
+## Sessions
+
+Under **Authentication > Bweze Auth > Sessions**:
+
+| Setting | Without it |
+| --- | --- |
+| **Access token**: how long a JWT lasts, 5 to 60 minutes | 15 minutes |
+| **Sign out when unused**: hours without opening your app | 7 days |
+| **Sign in again after**: hours since signing in, however much they use your app | No limit |
+| **One session per user**: signing in ends the user's other sessions | Any number |
+
+Shorter times also apply to people who are signed in now. Your data accepts a
+JWT until it runs out, even after its session ends, so choose a short one if
+signing someone out must work quickly.
 
 ## Row-level security
 
