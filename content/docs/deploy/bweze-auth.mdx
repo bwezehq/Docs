@@ -13,7 +13,8 @@ so row-level security reads the signed-in user with `auth.uid()`.
 | Sign-in method | Notes |
 | --- | --- |
 | **Email and password** | Optional email verification, minimum length, sign-ups on or off |
-| **OAuth** | Google, GitHub, Microsoft, Apple, Discord, GitLab, Facebook |
+| [**OAuth**](#sign-in-providers) | Google, GitHub, Microsoft, Apple and 14 more, or a provider of your own |
+| [**Anonymous users**](#anonymous-users) | People use your app before they sign up |
 | **Magic links** | Needs your SMTP server |
 | **Phone codes** | One-time codes sent through BWEZE SMS, billed to your workspace per message |
 | [**Two-factor**](#second-factors-and-passkeys) | Authenticator apps, codes by email or text, backup codes |
@@ -54,6 +55,82 @@ const { data } = await auth.token(); // { token: "<JWT>" }
 Send the JWT to the backend's API as `Authorization: Bearer <JWT>`. It is
 valid for 15 minutes, or [as long as you set](#sessions); ask `/auth/token` for a
 new one.
+
+## Sign-in providers
+
+Add providers under **Authentication > Bweze Auth > OAuth providers**. Create an
+app with the provider first, give it the callback URL shown there, then enter
+its client ID and secret.
+
+| Provider | Name in your code |
+| --- | --- |
+| Google, GitHub, Microsoft, Apple, Discord, GitLab, Facebook | `google`, `github`, `microsoft`, `apple`, `discord`, `gitlab`, `facebook` |
+| Bitbucket, Figma, Kakao, LinkedIn, Notion, Slack, Spotify, Twitch, Zoom | `bitbucket`, `figma`, `kakao`, `linkedin`, `notion`, `slack`, `spotify`, `twitch`, `zoom` |
+| X | `twitter` |
+| Keycloak | `keycloak`, with your realm's address as the issuer |
+
+```ts
+await auth.signIn.social({ provider: 'linkedin', callbackURL: '/home' });
+```
+
+Figma, Notion and Spotify don't say whether an email address is verified. Someone
+who already has an account with that address can't sign in through them.
+
+### Your own provider
+
+Choose **Your own provider** for any other service. You can add ten.
+
+- **OpenID Connect**: enter the issuer. Bweze Auth finds the rest at
+  `<issuer>/.well-known/openid-configuration`, and only accepts ID tokens that the
+  issuer signed.
+- **OAuth 2**: enter the authorize, token and user info URLs. The user info must
+  have `id` or `sub`, and `email`.
+
+In your code its name is `custom-` and the ID you chose, such as `custom-acme`.
+If you change its address, enter the client secret again.
+
+## Anonymous users
+
+Turn on **Anonymous users** to let people use your app before they sign up. Your
+app uses Better Auth's
+[`anonymousClient`](https://www.better-auth.com/docs/plugins/anonymous):
+
+```ts
+await auth.signIn.anonymous();
+```
+
+They get an ID and a token like any other user, and the token says
+`"is_anonymous": true`. Keep them out where you need to:
+
+```sql
+create policy "no anonymous posts" on posts as restrictive for insert
+with check (coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) = false);
+```
+
+Each visit makes a user, so turn on a [captcha](#captcha) too. You can't use
+anonymous users while a second factor is required.
+
+### When they sign up
+
+- **With a phone number or a passkey** added to their account, they keep their
+  ID.
+- **Any other way**, they become a different user, and the anonymous one is
+  deleted. To keep what they made, set the
+  [hook](#hooks) **Anonymous user signs in** (`anonymousLinked`):
+
+```sql
+create function public.move_cart(event jsonb) returns jsonb
+language sql security definer set search_path = '' as $$
+  update public.carts set owner = (event->>'userId')::uuid
+  where owner = (event->>'anonymousUserId')::uuid
+  returning null::jsonb
+$$;
+
+revoke execute on function public.move_cart from public, anon, authenticated;
+grant execute on function public.move_cart to bweze_auth;
+```
+
+If the hook fails, they stay anonymous and nothing is deleted. They can try again.
 
 ## Second factors and passkeys
 
@@ -114,7 +191,7 @@ Ten wrong codes in a row lock two-step verification for 15 minutes.
 
 The JWT says how the session was proven: `aal` is `aal2` after a second factor
 or a passkey and `aal1` otherwise, and `amr` lists the ways (`password`,
-`email`, `sms`, `oauth`, `totp`, `recovery`, `device`, `passkey`). So a policy
+`email`, `sms`, `oauth`, `totp`, `recovery`, `device`, `passkey`, `anonymous`). So a policy
 can ask for more on one table only:
 
 ```sql
@@ -226,6 +303,7 @@ A hook runs your own code while someone signs in. Set them under
 | Send texts (`sendText`) | `to`, `body`, `code` | an error, if it could not send |
 | Password checked (`passwordAttempt`) | `userId`, `valid` | an error |
 | Second-step code checked (`codeAttempt`) | `userId`, `kind`, `valid` | an error |
+| Anonymous user signs in (`anonymousLinked`) | `anonymousUserId`, `userId` | an error |
 
 Each also gets its own name as `hook`. An empty answer means yes. To refuse,
 answer with an error; your user's app gets its message with the code
