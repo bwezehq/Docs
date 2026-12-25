@@ -177,6 +177,38 @@ Shorter times also apply to people who are signed in now. Your data accepts a
 JWT until it runs out, even after its session ends, so choose a short one if
 signing someone out must work quickly.
 
+## Messages
+
+Under **Authentication > Bweze Auth > Messages** you can write each message your
+users get in your own words: address verification, sign-in links, password
+resets, invitations, and codes by email or text. A message you leave alone keeps
+the standard wording.
+
+Write plain text. A blank line starts a new paragraph, and values go in double
+braces:
+
+```text
+Muraho {{name}},
+
+[Verify my address]({{link}})
+
+You get this because {{email}} signed up for {{app}}.
+```
+
+A link alone on its line becomes a button. HTML is sent as text, so a name that
+a user typed can't change the page. The preview shows what your users get.
+
+| Message | Values |
+| --- | --- |
+| Verify an email address, reset a password, invitation to make an account | `{{link}}`, `{{app}}`, `{{email}}`, `{{name}}` |
+| Sign-in link | `{{link}}`, `{{app}}`, `{{email}}` |
+| Invitation to an organization | `{{link}}`, `{{app}}`, `{{email}}`, `{{organization}}` |
+| Second-step code by email | `{{code}}`, `{{app}}`, `{{email}}`, `{{name}}` |
+| Code by text | `{{code}}`, `{{app}}` |
+
+Each message needs its `{{link}}` or `{{code}}`. A text can hold 160 characters;
+special letters can make it count as more than one SMS.
+
 ## Row-level security
 
 The JWT's `sub` is the user's id (a UUID) and its `role` is
