@@ -98,7 +98,8 @@ if (error?.code === 'SECOND_FACTOR_REQUIRED') {
 Some things don't count as a second factor:
 
 - a code to the mailbox or phone that someone just signed in with
-- a code by email after a password, because that mailbox can reset the password.
+- a code by email after a password or a social sign-in. The mailbox can reset the
+  password, and often belongs to the same Google account.
   Someone who has only that can sign in and add an authenticator app or a
   passkey. Someone with an authenticator app gets no codes by email
   (`NO_CODE_ADDRESS`).
