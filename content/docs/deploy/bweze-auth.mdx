@@ -68,14 +68,15 @@ passkeys**. Your app uses Better Auth's own client plugins for them:
   workspace per message.
 - **Passkeys**: a user adds one in your app, then signs in with it. Passkeys
   belong to a domain: by default the host of your first `https` trusted origin.
-  Set your main domain (`example.com`) to share them between its subdomains. If
+  It's saved when you turn passkeys on, and adding origins later doesn't change
+  it. Set your main domain (`example.com`) to share them between its subdomains. If
   you change it later, passkeys your users already have stop working.
 
 ### Require a second factor
 
 With **Require a second factor** on, `/auth/token` answers `403` with the code
 `SECOND_FACTOR_REQUIRED` until the user has proven two different things, or
-used a passkey. Without a token they can't read your data. This applies to people who
+used a passkey with their fingerprint, face or PIN. Without a token they can't read your data. This applies to people who
 are signed in already, too.
 
 They can still sign in, so your app can take them to the right step:
@@ -94,9 +95,18 @@ if (error?.code === 'SECOND_FACTOR_REQUIRED') {
 }
 ```
 
-A code sent to the mailbox or phone that someone just signed in with doesn't
-count as a second factor. Someone who has a factor must use it before they can
-add, change or remove one.
+Some things don't count as a second factor:
+
+- a code to the mailbox or phone that someone just signed in with
+- a code by email after a password, because that mailbox can reset the password.
+  Someone who has only that can sign in and add an authenticator app or a
+  passkey. Someone with an authenticator app gets no codes by email
+  (`NO_CODE_ADDRESS`).
+- a device the user chose to trust. It skips the question at sign-in, and your
+  app asks for the code when `/auth/token` answers `SECOND_FACTOR_REQUIRED`.
+
+Someone who has a factor must use it before they can add, change or remove one.
+Ten wrong codes in a row lock two-step verification for 15 minutes.
 
 ### How a user signed in
 
