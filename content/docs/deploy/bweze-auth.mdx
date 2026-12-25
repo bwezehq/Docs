@@ -35,7 +35,7 @@ anywhere else are refused. OAuth callbacks go to
 
 ## Sign users in
 
-Use Better Auth's client (1.6) with the `jwt` client plugin:
+Use Better Auth's client (1.7) with the `jwt` client plugin:
 
 ```ts
 import { createAuthClient } from 'better-auth/client';
@@ -73,6 +73,68 @@ grant select, insert, update, delete on notes to authenticated;
 Anything else that should trust Bweze Auth (a function, another service)
 verifies the JWT against `/.well-known/jwks.json`, with the backend's URL as
 issuer and audience.
+
+## Manage users
+
+**Authentication > Users** lists everyone who can sign in. Open a user to see
+their sessions and the accounts they have linked, and to:
+
+- change their name, email address, phone number or metadata
+- send a password-reset, sign-in or verification link, or copy it to send
+  another way
+- ban them, for a time or until you lift it
+- end one session or all of them, unlink an account, or reset two-step
+  verification for someone who lost their device
+
+**Invite** creates the user and gives them a link to finish signing up, valid
+for 48 hours. With magic links on, the link signs them in. Otherwise it opens
+`/reset-password?token=<token>` on your first `https` trusted origin, so give
+your app that page and have it save the password:
+
+```ts
+const token = new URLSearchParams(location.search).get('token')!;
+await auth.resetPassword({ newPassword, token });
+```
+
+A banned user is signed out everywhere, and every sign-in answers `403` with
+the code `BANNED_USER`. A JWT your app already holds stays valid until it
+expires, 15 minutes at most.
+
+### Metadata
+
+A user's metadata is a JSON object of up to 4 KB that only you can change. It
+is in their JWT as `app_metadata`, so a policy can read it:
+
+```sql
+create policy "pro only" on reports for select to authenticated
+  using (auth.jwt() -> 'app_metadata' ->> 'plan' = 'pro');
+```
+
+A change reaches the JWT the next time your app asks for one.
+
+### From your own code
+
+The same actions are on the backend's API, with the backend's API key:
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/bweze-auth/users` | List users (`search`, `limit`, `offset`) |
+| `POST /api/bweze-auth/users` | Add a user: `email`, `name`, `password`, `emailVerified` |
+| `POST /api/bweze-auth/users/invite` | Invite: `email`, `name`, `send`, `redirectTo` |
+| `GET /api/bweze-auth/users/{id}` | One user, with sessions and linked accounts |
+| `PATCH /api/bweze-auth/users/{id}` | Change `name`, `email`, `emailVerified`, `phoneNumber` or `appMetadata` |
+| `DELETE /api/bweze-auth/users/{id}` | Delete the user |
+| `POST /api/bweze-auth/users/{id}/links` | Make a link: `type` (`recovery`, `magiclink` or `verification`), `send`, `redirectTo` |
+| `PUT /api/bweze-auth/users/{id}/ban` | Ban: `reason`, `until` |
+| `DELETE /api/bweze-auth/users/{id}/ban` | Lift the ban |
+| `POST /api/bweze-auth/users/{id}/revoke-sessions` | End every session |
+| `DELETE /api/bweze-auth/users/{id}/sessions/{sessionId}` | End one session |
+| `DELETE /api/bweze-auth/users/{id}/identities/{identityId}` | Unlink an account |
+| `DELETE /api/bweze-auth/users/{id}/factors` | Reset two-step verification |
+
+With `send: false`, nothing is emailed and the answer holds the link.
+`redirectTo` is where in your app the link ends, on one of your trusted
+origins.
 
 ## Organizations
 
