@@ -209,6 +209,90 @@ a user typed can't change the page. The preview shows what your users get.
 Each message needs its `{{link}}` or `{{code}}`. A text can hold 160 characters;
 special letters can make it count as more than one SMS.
 
+## Hooks
+
+A hook runs your own code while someone signs in. Set them under
+**Authentication > Bweze Auth > Hooks**. Each is one of these:
+
+- an `https://` address, such as one of your functions;
+- a Postgres function, written as `schema.function`, that takes one `jsonb`
+  value and returns `jsonb`.
+
+| Hook | What it gets | What it can answer |
+| --- | --- | --- |
+| Before a new user (`beforeUserCreated`) | `user`, `method` | an error |
+| Access token (`accessToken`) | `userId`, `claims` | `claims` to add, or an error |
+| Send emails (`sendEmail`) | `message`, `to`, `subject`, `text`, and the message's values, such as `link` or `code` | an error, if it could not send |
+| Send texts (`sendText`) | `to`, `body`, `code` | an error, if it could not send |
+| Password checked (`passwordAttempt`) | `userId`, `valid` | an error |
+| Second-step code checked (`codeAttempt`) | `userId`, `kind`, `valid` | an error |
+
+Each also gets its own name as `hook`. An empty answer means yes. To refuse,
+answer with an error; your user's app gets its message with the code
+`HOOK_REFUSED`:
+
+```json
+{ "error": { "message": "Staff only." } }
+```
+
+A hook has 5 seconds. One that fails or takes longer refuses what it was asked
+about, with the code `HOOK_FAILED`. A wrong password or code stays wrong,
+whatever the hook answers, and a wrong password doesn't wait for it. Users that you make or invite yourself are not asked
+about.
+
+### Add claims to a token
+
+This function adds the user's plan, which your row-level security can then read:
+
+```sql
+create function public.add_claims(event jsonb) returns jsonb
+language sql security definer set search_path = '' as $$
+  select jsonb_build_object('claims', jsonb_build_object('plan', plan))
+  from public.profiles
+  where user_id = (event->>'userId')::uuid
+$$;
+
+revoke execute on function public.add_claims from public, anon, authenticated;
+grant execute on function public.add_claims to bweze_auth;
+```
+
+Hooks run as the `bweze_auth` role, which can't read your tables.
+`security definer` lets the function read them as its owner, so keep everyone
+else from calling it. Your claims can take 4 KB, and can't replace those that
+BWEZE sets, such as `sub`, `role` and `email`.
+
+### Check that a call is from Bweze Auth
+
+Calls to an address are signed as [Standard Webhooks](https://www.standardwebhooks.com)
+describes, with the hook secret you make on the same page. Check the signature
+before you trust a call:
+
+```js
+module.exports = async (req) => {
+  const { Webhook } = await import('npm:standardwebhooks@1');
+  const body = await req.text();
+  let event;
+  try {
+    event = new Webhook(Deno.env.get('HOOK_SECRET')).verify(body, Object.fromEntries(req.headers));
+  } catch {
+    return new Response('Not signed', { status: 401 });
+  }
+  if (event.user.email.endsWith('@example.com')) return Response.json({});
+  return Response.json({ error: { message: 'Staff only.' } });
+};
+```
+
+A function that sleeps wakes for the call, and that counts towards the 5 seconds.
+
+### Test a hook
+
+Save the hook, wait until the page no longer says **Not in force yet**, then
+select **Test**. Bweze Auth calls it with made-up people and `"test": true`, and
+the page shows the answer. Make your code send nothing for a test.
+
+Sign-in links and required email verification still need your SMTP settings, even
+with a hook that sends the emails.
+
 ## Row-level security
 
 The JWT's `sub` is the user's id (a UUID) and its `role` is
