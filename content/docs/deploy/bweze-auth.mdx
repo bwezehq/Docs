@@ -87,7 +87,8 @@ their sessions and the accounts they have linked, and to:
   verification for someone who lost their device
 
 **Invite** creates the user and gives them a link to finish signing up, valid
-for 48 hours. With magic links on, the link signs them in. Otherwise it opens
+for 48 hours. With magic links on, an emailed link signs them in. Otherwise, and
+whenever you copy the link instead, it opens
 `/reset-password?token=<token>` on your first `https` trusted origin, so give
 your app that page and have it save the password:
 
@@ -132,7 +133,10 @@ The same actions are on the backend's API, with the backend's API key:
 | `DELETE /api/bweze-auth/users/{id}/identities/{identityId}` | Unlink an account |
 | `DELETE /api/bweze-auth/users/{id}/factors` | Reset two-step verification |
 
-With `send: false`, nothing is emailed and the answer holds the link.
+With `send: false`, nothing is emailed and the answer holds the link. A copied
+link doesn't prove that anyone reads the mailbox, so a copied invitation leaves
+the address unverified, and is refused while you require verified addresses. A
+sign-in link can be copied only for a user whose address is verified.
 `redirectTo` is where in your app the link ends, on one of your trusted
 origins.
 
