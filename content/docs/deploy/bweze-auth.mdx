@@ -16,7 +16,8 @@ so row-level security reads the signed-in user with `auth.uid()`.
 | **OAuth** | Google, GitHub, Microsoft, Apple, Discord, GitLab, Facebook |
 | **Magic links** | Needs your SMTP server |
 | **Phone codes** | One-time codes sent through BWEZE SMS, billed to your workspace per message |
-| **Two-factor** | Authenticator apps and backup codes |
+| [**Two-factor**](#second-factors-and-passkeys) | Authenticator apps, codes by email or text, backup codes |
+| [**Passkeys**](#second-factors-and-passkeys) | Sign in with a fingerprint, face or PIN |
 | [**Organizations**](#organizations) | Members, roles and invitations |
 
 ## Turn it on
@@ -53,6 +54,62 @@ const { data } = await auth.token(); // { token: "<JWT>" }
 Send the JWT to the backend's API as `Authorization: Bearer <JWT>`. It is
 valid for 15 minutes; ask `/auth/token` for a new one.
 
+## Second factors and passkeys
+
+Turn these on under **Authentication > Bweze Auth > Second factor and
+passkeys**. Your app uses Better Auth's own client plugins for them:
+[`twoFactorClient`](https://www.better-auth.com/docs/plugins/2fa) and
+[`passkeyClient`](https://www.better-auth.com/docs/plugins/passkey).
+
+- **Two-factor authentication**: a user adds an authenticator app and gets
+  backup codes. After their password, sign-in asks for a code.
+- **Second step by text**: codes go to the user's verified phone number, or by
+  email if they have none. Needs phone codes on. Texts are billed to your
+  workspace per message.
+- **Passkeys**: a user adds one in your app, then signs in with it. Passkeys
+  belong to a domain: by default the host of your first `https` trusted origin.
+  Set your main domain (`example.com`) to share them between its subdomains. If
+  you change it later, passkeys your users already have stop working.
+
+### Require a second factor
+
+With **Require a second factor** on, `/auth/token` answers `403` with the code
+`SECOND_FACTOR_REQUIRED` until the user has proven two different things, or
+used a passkey. Without a token they can't read your data. This applies to people who
+are signed in already, too.
+
+They can still sign in, so your app can take them to the right step:
+
+```ts
+const { data, error } = await auth.token();
+if (error?.code === 'SECOND_FACTOR_REQUIRED') {
+  const { data: session } = await auth.getSession();
+  const { data: passkeys } = await auth.passkey.listUserPasskeys(); // if passkeys are on
+  if (session.user.twoFactorEnabled || passkeys?.length) {
+    // They have a factor. Ask for it: auth.twoFactor.verifyTotp({ code })
+    // or auth.signIn.passkey()
+  } else {
+    // They have none yet: auth.twoFactor.enable({ password }) or auth.passkey.addPasskey()
+  }
+}
+```
+
+A code sent to the mailbox or phone that someone just signed in with doesn't
+count as a second factor. Someone who has a factor must use it before they can
+add, change or remove one.
+
+### How a user signed in
+
+The JWT says how the session was proven: `aal` is `aal2` after a second factor
+or a passkey and `aal1` otherwise, and `amr` lists the ways (`password`,
+`email`, `sms`, `oauth`, `totp`, `recovery`, `device`, `passkey`). So a policy
+can ask for more on one table only:
+
+```sql
+create policy "second factor" on payouts as restrictive for all to authenticated
+  using (auth.jwt() ->> 'aal' = 'aal2');
+```
+
 ## Row-level security
 
 The JWT's `sub` is the user's id (a UUID) and its `role` is
@@ -83,8 +140,8 @@ their sessions and the accounts they have linked, and to:
 - send a password-reset, sign-in or verification link, or copy it to send
   another way
 - ban them, for a time or until you lift it
-- end one session or all of them, unlink an account, or reset two-step
-  verification for someone who lost their device
+- end one session or all of them, unlink an account, or remove a passkey or
+  reset two-step verification for someone who lost their device
 
 **Invite** creates the user and gives them a link to finish signing up, valid
 for 48 hours. With magic links on, an emailed link signs them in. Otherwise, and
@@ -131,6 +188,7 @@ The same actions are on the backend's API, with the backend's API key:
 | `POST /api/bweze-auth/users/{id}/revoke-sessions` | End every session |
 | `DELETE /api/bweze-auth/users/{id}/sessions/{sessionId}` | End one session |
 | `DELETE /api/bweze-auth/users/{id}/identities/{identityId}` | Unlink an account |
+| `DELETE /api/bweze-auth/users/{id}/passkeys/{passkeyId}` | Remove a passkey |
 | `DELETE /api/bweze-auth/users/{id}/factors` | Reset two-step verification |
 
 With `send: false`, nothing is emailed and the answer holds the link. A copied
