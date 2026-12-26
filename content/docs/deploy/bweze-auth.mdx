@@ -461,6 +461,44 @@ sign-in link can be copied only for a user whose address is verified.
 `redirectTo` is where in your app the link ends, on one of your trusted
 origins.
 
+## Sign-in log
+
+Set **Days to keep it** under **Authentication > Bweze Auth > Sign-in log**, from 1 to
+90, and **Authentication > Sign-in log** shows what your users do, with the
+time, the user, how, the IP address and the device. A user's own page shows
+theirs. It is off until you set it.
+
+| Event | Written when |
+| --- | --- |
+| `sign_up` | Someone signs up |
+| `sign_in`, `sign_in_failed` | Someone signs in, or is refused. `error` is the code your app got |
+| `second_step_asked` | A password was right and a second factor is next |
+| `sign_out`, `session_ended` | They sign out, or end one of their sessions |
+| `password_reset_asked`, `password_reset`, `password_changed` | They ask for a reset, use it, or change their password |
+| `factor_added`, `factor_removed` | A second factor or passkey changes |
+
+It never holds passwords, codes, or an address that belongs to nobody. It keeps
+the last 200,000 entries at most. What you do to a user from the dashboard is
+in **Audits** instead.
+
+Read it with SQL in the `bweze_auth.auth_log` table, for example the addresses
+with the most failures today:
+
+```sql
+SELECT ip, count(*) FROM bweze_auth.auth_log
+WHERE event = 'sign_in_failed' AND at > now() - interval '1 day'
+GROUP BY ip ORDER BY count(*) DESC LIMIT 20;
+```
+
+Or from your own code, with the backend's API key:
+`GET /api/bweze-auth/log?event=sign_in_failed&limit=50`. `search`, `userId` and
+`offset` work too.
+
+<Callout type="info">
+IP addresses are personal data. Tell your users you keep them, and choose no
+more days than you need.
+</Callout>
+
 ## Organizations
 
 Turn on **Organizations** and your app's users can form teams: each member is
