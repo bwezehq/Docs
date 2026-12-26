@@ -23,7 +23,7 @@ or an issue that BWEZE has not already said in public.
 | `pnpm typecheck` | Frontmatter, `meta.json` and the code |
 | `pnpm test` | Every page is in a sidebar, old addresses redirect, the API tables match `openapi.json`, the templates pack the same way twice |
 | `pnpm build` | The site builds and no internal link or `#section` is broken |
-| `vale content STYLE.md` | The writing rules a machine can check (`vale sync` once first) |
+| `vale content` | The writing rules a machine can check (`vale sync` once first) |
 
 ## Rules
 

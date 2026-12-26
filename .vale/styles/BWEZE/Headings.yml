@@ -1,0 +1,33 @@
+extends: capitalization
+message: "Write '%s' in sentence case (STYLE.md, Words). A name goes in the exceptions of BWEZE/Headings.yml."
+level: error
+scope: heading
+match: $sentence
+exceptions:
+  - API
+  - AI
+  - Airtel
+  - BWEZE
+  - Bweze Auth
+  - CLI
+  - CNAME
+  - CPU
+  - CPU-hour
+  - DNS
+  - GiB-hour
+  - GitHub
+  - I
+  - KV
+  - MTN
+  - RCS
+  - Rwandan
+  - SDK
+  - SMS
+  - SQL
+  - SSL
+  - Terminal
+  - TTL
+  - URL
+  - USSD
+  - WhatsApp
+  - WHOIS

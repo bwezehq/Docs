@@ -7,7 +7,8 @@ specific to BWEZE, and wins where it disagrees with either. Docs are in
 English.
 
 A new page starts from [`page-template.mdx`](page-template.mdx).
-[Vale](https://vale.sh) checks the rules a machine can check (`.vale.ini`).
+[Vale](https://vale.sh) checks the rules a machine can check (`.vale.ini`), here
+and on every pull request.
 
 ## Before anything else
 
