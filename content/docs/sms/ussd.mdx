@@ -233,6 +233,9 @@ All under `https://api.bweze.com/v1/ussd`, with a secret token (`bw_sk_…`):
 | `DELETE /apps/{id}` | Delete it; its code stops answering at once |
 | `PUT /apps/{id}/menu` | `{ menu, publish? }`: save the menu, and publish it with `publish: true` |
 | `POST /apps/{id}/publish` | Publish the saved menu |
+| `POST /apps/{id}/unpublish` | Take the menu off the code: dials end with a note that the service is not available, until you publish |
+| `GET /apps/{id}/menu/versions` | The last 50 menus you published, newest first |
+| `POST /apps/{id}/menu/versions/{version}/rollback` | Publish an older menu again, as a new version |
 | `POST /apps/{id}/secret` | A new signing secret; the old one stops at once |
 | `GET /sessions`, `GET /sessions/{id}` | Sessions |
 | `GET /stats` | Sessions by how they ended |
