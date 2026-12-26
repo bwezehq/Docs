@@ -6,7 +6,8 @@ export const rssUrl = `${links.site}/changelog/rss.xml`;
 
 /**
  * Asked again at most every 5 minutes; while the feed does not answer, readers
- * get the last copy that did.
+ * get the last copy that did. A server with no copy yet throws: the pages show
+ * changelog/error.tsx, and the markdown answers 503.
  */
 export async function getChangelog() {
   const res = await fetch(feedUrl, { next: { revalidate: 300 }, signal: AbortSignal.timeout(10_000) });
