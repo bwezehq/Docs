@@ -33,7 +33,7 @@ Needs a secret token (`bw_sk_...`) with `message:send`.
 | `body` | Up to 1,600 characters, with [merge tags](/sms/contacts#merge-tags) |
 | `audience` | `{ numbers, contacts, groups, rows }`, as in a [bulk send](/sms/bulk#send---post-v1messagesbulk). Groups are read when the campaign launches, so people added to a group after you saved the draft get it too |
 | `from`, `channel`, `marketing`, `scheduledAt` | As in a bulk send |
-| `launch` | `true` launches it at once (answers `202`). Left out, it is saved as a `draft` (`201`) |
+| `launch` | `true` launches it at once. Left out, it is saved as a `draft`. Both answer `201`. When the wallet does not cover the launch (`402 insufficient_balance`), the draft is still saved |
 | `allowPartial` | With `launch`: start even when the wallet does not cover it all |
 
 ## Follow and change it
