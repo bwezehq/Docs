@@ -69,7 +69,7 @@ the other words a contact already uses cannot be keys.
 
 | Call | What it does |
 | --- | --- |
-| `GET /v1/groups` | Every group with how many active contacts it has. `?archived=true` lists archived ones too |
+| `GET /v1/groups` | Every group with how many active contacts it has. `?archived=true` lists the archived ones instead |
 | `POST /v1/groups` | `{ name, description? }`. `409 group_exists` when the name is taken |
 | `GET`, `PATCH`, `DELETE /v1/groups/{id}` | Deleting a group keeps its contacts |
 | `POST /v1/groups/{id}/archive`, `/unarchive` | |
