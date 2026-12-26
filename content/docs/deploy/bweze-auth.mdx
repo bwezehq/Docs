@@ -478,7 +478,7 @@ theirs. It is off until you set it.
 | `factor_added`, `factor_removed` | A second factor or passkey changes |
 
 It never holds passwords, codes, or an address that belongs to nobody. It keeps
-the last 200,000 entries at most. What you do to a user from the dashboard is
+about the last 200,000 entries. What you do to a user from the dashboard is
 in **Audits** instead.
 
 Read it with SQL in the `bweze_auth.auth_log` table, for example the addresses
@@ -495,7 +495,8 @@ Or from your own code, with the backend's API key:
 `offset` work too.
 
 IP addresses are personal data. Tell your users you keep them, and choose no
-more days than you need.
+more days than you need. When you turn the log off, what is there still goes
+when its days are over.
 
 ## Organizations
 
