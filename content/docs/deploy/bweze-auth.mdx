@@ -420,6 +420,43 @@ the page shows the answer. Make your code send nothing for a test.
 Sign-in links and required email verification still need your SMTP settings, even
 with a hook that sends the emails.
 
+## Use another sign-in service
+
+An app that already signs its users in with Clerk, Firebase, Auth0, Cognito, WorkOS or
+another service with OpenID Connect can keep it. Your backend then accepts the tokens
+your users get there, for the data API, storage, realtime and functions. You don't need
+to turn Bweze Auth on for this.
+
+In your project, open **Authentication → Third-party** and choose **Add a service**:
+
+- **Issuer** is the address in the token's `iss` claim, such as
+  `https://securetoken.google.com/<project>` for Firebase. BWEZE reads its public keys
+  before it saves.
+- **ID there** is your app's ID at that service, which its tokens carry in `aud`. A token
+  made for another app is refused. Services that sign for everybody's apps, such as
+  Google, need it; for others you can leave it out if every app of that issuer is yours.
+
+A project can have ten. Then send the user's token as you would send one from BWEZE:
+
+```ts
+await fetch('https://<your-backend>.bweze.app/api/database/records/todos', {
+  headers: { Authorization: `Bearer ${token}` },
+});
+```
+
+In your policies:
+
+- `auth.uid()` is a UUID made from the issuer and the user's ID there. It is the same
+  every time, so you can use it in owner columns.
+- `auth.jwt() ->> 'external_id'` is their own ID at that service.
+- `auth.jwt()` has the token's other claims. `role` is always `authenticated`; what the
+  token called its role is in `external_role`.
+
+These users aren't in your backend's list of users: manage them at that service. A
+`401` means that the token has ended or isn't for your app. A `503` means that the
+service's keys couldn't be read: try again, and don't sign the user out. Removing a
+service stops its tokens and closes its users' realtime connections.
+
 ## Row-level security
 
 The JWT's `sub` is the user's id (a UUID) and its `role` is
