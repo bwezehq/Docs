@@ -28,3 +28,20 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  words:
+    name: Writing rules
+    runs-on: ubuntu-latest
+    env:
+      VALE: 3.12.0
+      VALE_SHA256: 3f4ea05cd1f2291b660ecf11a77cbb6b544b0f3b780604ad183f63285611321b
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Vale
+        run: |
+          curl -fsSL --retry 3 -o vale.tar.gz "https://github.com/errata-ai/vale/releases/download/v${VALE}/vale_${VALE}_Linux_64-bit.tar.gz"
+          echo "${VALE_SHA256}  vale.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/vale" && tar -xzf vale.tar.gz -C "$RUNNER_TEMP/vale" && rm vale.tar.gz
+          echo "$RUNNER_TEMP/vale" >> "$GITHUB_PATH"
+      - run: vale sync
+      - run: vale content

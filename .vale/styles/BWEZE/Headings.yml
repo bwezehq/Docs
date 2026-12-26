@@ -1,0 +1,52 @@
+extends: capitalization
+message: "Write '%s' in sentence case (STYLE.md, Words). A name goes in the exceptions of BWEZE/Headings.yml."
+level: error
+scope: heading
+match: $sentence
+# Every word counts, and the vocabulary (ordinary words too) is no excuse for a capital.
+threshold: 1
+vocab: false
+exceptions:
+  - AI
+  - Airtel
+  - API
+  - Better Auth
+  - BWEZE
+  - Bweze Auth
+  - CLI
+  - CNAME
+  - CPU
+  - CPU-hour
+  - Deploy wallet
+  - DKIM
+  - DMARC
+  - DNS
+  - Domains wallet
+  - EPP
+  - GiB-hour
+  - GitHub
+  - GSM-7
+  - I
+  - KV
+  - MCP
+  - MTN
+  - Pindo
+  - PKCE
+  - Postgres
+  - RCS
+  - Redis
+  - Rwandan
+  - SDK
+  - SMS
+  - SMS wallet
+  - SPF
+  - SQL
+  - SSL
+  - Supabase
+  - Terminal
+  - TTL
+  - UCS-2
+  - URL
+  - USSD
+  - WhatsApp
+  - WHOIS

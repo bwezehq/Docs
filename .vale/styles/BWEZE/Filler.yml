@@ -1,6 +1,6 @@
 extends: existence
 message: "Leave out '%s': it tells the reader nothing, or that a step is easy when it was not for them."
-level: warning
+level: error
 ignorecase: true
 tokens:
   - simply

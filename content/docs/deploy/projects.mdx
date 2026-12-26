@@ -89,7 +89,7 @@ curl -X POST https://api.bweze.com/v1/projects/{id}/exec \
 - **Auth**: **secret key only** (`bw_sk_...`) with the `terminal:exec`
   permission - available to `owner`, `admin`, and `developer` roles.
   Publishable keys (`bw_pk_...`) are rejected because exec is a write action.
-- **Timeout**: 30s. A longer-running command returns a `504` and is aborted.
+- **Timeout**: 30 seconds. A longer-running command returns a `504` and is aborted.
 - **`409 no_container`**: the project has no running container yet - deploy it first.
 - **`403 disabled`**: BWEZE has turned Terminal commands off for everyone.
 
