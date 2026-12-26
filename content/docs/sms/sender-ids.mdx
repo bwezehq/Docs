@@ -119,8 +119,10 @@ where it sends today:
 ```
 
 To change a request, send the fields to change to `PATCH .../sender-ids/{id}`,
-while it is a draft or after a refusal. The name can change only before you
-first submit it, and only once the signed letters, which name it, are removed.
+while no authority is reviewing it or has approved it. After one network alone
+refuses, upload a corrected document and submit again instead. The name can
+change only before you first submit it, and only once the signed letters, which
+name it, are removed.
 `GET .../history` lists each authority's answers and notes, oldest first.
 
 A refused sender ID can be submitted again: only the authorities that refused
@@ -187,7 +189,7 @@ Every path is under `https://api.bweze.com/v1/messages`. Reads need
 | `GET` | `/sender-ids` | Your sender IDs, and `enforced`: whether sends are [checked](#sending-from-it) |
 | `POST` | `/sender-ids` | [Request one](#request-one) |
 | `GET` | `/sender-ids/{id}` | One sender ID |
-| `PATCH` | `/sender-ids/{id}` | [Change](#review) a draft or a refused request |
+| `PATCH` | `/sender-ids/{id}` | [Change](#review) it, while no authority is reviewing it or has approved it |
 | `GET` | `/sender-ids/{id}/history` | Each authority's answers and notes |
 | `DELETE` | `/sender-ids/{id}` | Delete it, with its documents and webhook |
 | `POST` | `/sender-ids/{id}/default` | Make it the default |
