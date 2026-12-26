@@ -91,6 +91,49 @@ The ID can't change later. If you change its address, enter the client secret
 again. For another service, add a new provider: users are linked by the ID, so its
 users could get the accounts of the old one's.
 
+## Company sign-in
+
+Let the people of a company sign in to your app with the accounts they have at work,
+in Microsoft Entra ID, Okta, Google Workspace or any other system with SAML 2.0 or
+OpenID Connect. BWEZE turns this on per workspace: ask support for it.
+
+1. Under **Authentication > Bweze Auth > Company sign-in**, enter a short ID and
+   choose **Add**. The ID can't change later.
+2. Enter the company's name and its email domains.
+3. Give the company's administrator the addresses shown there: the reply URL and
+   entity ID for SAML, or the callback URL for OpenID Connect.
+4. For SAML, choose the metadata file they send back. For OpenID Connect, enter the
+   issuer, client ID and client secret.
+5. Save, and wait until **Not in force yet** is gone.
+
+In your app, ask for an email address first, and send it on:
+
+```ts
+import { ssoClient } from '@better-auth/sso/client';
+
+const auth = createAuthClient({ baseURL, plugins: [ssoClient()] });
+const { error } = await auth.signIn.sso({
+  email,
+  callbackURL: '/home',
+  errorCallbackURL: '/sign-in',
+});
+if (error?.code === 'NO_SSO_PROVIDER') {
+  // No company has this domain: show your other ways to sign in.
+}
+```
+
+- A company signs in addresses at exactly its own domains. `acme.com` doesn't
+  include `eu.acme.com`: add both.
+- Someone who already has an account keeps it if its address was verified. If not,
+  they come back with `account_not_linked`, and verify the address first.
+- Taking someone's account away at the company stops new sign-ins, but doesn't end the
+  sessions they have. Ban them under **Users**, or set a time limit under **Sessions**.
+- Sign-in has to start in your app, not from a tile on the company's own page.
+- SAML answers need a signed assertion, with SHA-256 or stronger.
+
+When a company replaces its signing certificate, enter the old and the new one until
+it is done.
+
 ## Anonymous users
 
 Turn on **Anonymous users** to let people use your app before they sign up. Your
