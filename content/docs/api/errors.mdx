@@ -255,6 +255,7 @@ See [Verify](/sms/verify).
 | <code id="invalid_years">invalid_years</code> | 400 | `years` is not a whole number from 1 to 10 | Never |
 | <code id="auth_code_required">auth_code_required</code> | 400 | A transfer needs the transfer code from the current registrar | Never: send it |
 | <code id="not_registered">not_registered</code> | 409 | Only a registered domain renews; this one is still being registered, failed or expired, and `message` says which | Never as is |
+| <code id="renewal_in_progress">renewal_in_progress</code> | 409 | Another request is renewing this domain right now | Look at the domain again in a few minutes |
 | <code id="privacy_set_by_registry">privacy_set_by_registry</code> | 409 | The .rw registry hides every registrant's details, so privacy cannot be turned off | Never |
 | <code id="purchases_paused">purchases_paused</code> | 503 | Buying, renewing and transferring domains is paused for a few minutes while BWEZE billing cannot be reached. Search, DNS and your domains keep working. If the attempt was charged, the money goes back to the Domains wallet on its own | Later |
 | <code id="invalid_zone">invalid_zone</code> | 400 | Not a domain name, like `uwase.rw` | Never |

@@ -222,7 +222,8 @@ Lists the workspace's purchases and transfers, newest first, with
 `?projectId=` for one project's. An API token needs `dns:read`.
 `GET /v1/registrations/{id}` is one of them, with its latest `notices`: the
 expiry reminders (`expires_30d`, `expires_7d`, `expires_1d`), `renewed`,
-`renewal_unpaid` and `expired`.
+`renewal_unpaid`, `renewal_refused` and `expired`. Some of them are
+[emailed](#renewal-and-expiry-emails).
 
 Each registration has its `domain`, `kind` (`registration` or `transfer`),
 `years`, `priceMinor`, `status`, `expiresAt`, `autoRenew`, `privacy`,
@@ -248,11 +249,12 @@ The answer holds the `registration` and the `renewal`, whose `status` is:
 - `charged`: it is paid for, and BWEZE renews it by hand (for every suffix
   until a registrar is connected). `expiresAt` moves when it is done;
 - `failed`: the registry refused, and the price went back to the Domains
-  wallet.
+  wallet. You can [try again](#after-a-refused-renewal).
 
-Asking again for the same expiry date returns the same renewal and charges
-nothing more. A renewal is refused, and nothing is charged, when the domain is
-not `registered` (`409 not_registered`), BWEZE no longer sells its suffix
+Asking again for the same expiry date, once it is paid for or done, returns the
+same renewal and charges nothing more. A renewal is refused, and nothing is
+charged, when another request is renewing the domain at that moment
+(`409 renewal_in_progress`), the domain is not `registered` (`409 not_registered`), BWEZE no longer sells its suffix
 (`409 domain_not_sold`), `years` is out of range (`400 invalid_years`), and for
 `402 insufficient_balance`, `409 price_changed` and `503 purchases_paused` as
 for a purchase.
@@ -263,6 +265,30 @@ its expiry date, BWEZE renews it for one year from the Domains wallet. When
 the wallet cannot cover it, the registration gets a `renewal_unpaid` notice and
 BWEZE tries again later: top up, or renew it yourself. A domain still not
 renewed 30 days after its expiry date is `expired`.
+
+### After a refused renewal
+
+When the registry refuses a renewal, its price goes back to the Domains wallet,
+and the domain keeps its expiry date. The reason is on the domain's page in the
+dashboard, and in the renewal's `lastError` in `GET /v1/registrations/{id}`.
+
+Auto-renew doesn't try a refused renewal again, so do it yourself: use
+**Renew now** on the domain's page, or send the same request again. Each try is
+charged, and refunded if the registry refuses it too. If it keeps failing,
+write to hello@bweze.com.
+
+### Renewal and expiry emails
+
+BWEZE emails the workspace's owners and its billing contacts, and its admins if
+the workspace opts in, when:
+
+- a domain expires in 30 days, 7 days and 1 day, and isn't renewed yet;
+- auto-renew can't take the price from the Domains wallet;
+- the registry refuses a renewal;
+- a domain is `expired`, so it's no longer yours.
+
+Each email links to the page where you can act on it. A domain renewed in the
+meantime gets no email.
 
 ## WHOIS privacy
 
