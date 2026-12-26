@@ -579,8 +579,10 @@ nothing is charged.
   error (`500 internal_error` when it cannot be reached, `502
   messaging_rejected` when it refuses), the message is
   marked `failed`, the hold is released and nothing is charged.
-- **Billed once it is known to have gone out.** An SMS that is `unknown` keeps its
-  hold. The first delivery receipt makes it `sent` and bills it, once.
+- **Billed once it is known to have gone out.** The hold for an SMS that is
+  `unknown` ends by itself after about two minutes. If a delivery receipt comes,
+  then or later, the message becomes `sent` and is billed once. If none comes,
+  nothing is charged.
 - **Still billed if delivery fails later.** Once the gateway has taken an SMS,
   it stays billed even if the carrier later reports it `failed`, `rejected` or
   `expired`.
@@ -693,8 +695,10 @@ Every code is on [Error codes](/api/errors#messaging).
 ### No answer from the gateway
 
 When a send answers `202` with `status: "unknown"`, the SMS gateway did not
-answer in time. The message may still arrive, so BWEZE never sends it again by
-itself.
+answer in time. The message may still arrive, so BWEZE doesn't send it again by
+itself. The exception is a send with `fallbackAfterSeconds`: with no delivery by
+then, the next channel goes out as usual, and the person can get both
+([Channels and fallback](#channels-and-fallback)).
 
 - **Don't send it again at once.** A second message could reach the person twice.
   A retry with the same key is safe: it returns this message and sends nothing.
