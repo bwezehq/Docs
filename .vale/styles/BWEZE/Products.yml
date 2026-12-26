@@ -9,3 +9,9 @@ swap:
   'BWEZE Dashboard': the BWEZE dashboard
   'BWEZE CLI tool': the CLI
   'BWEZE Hosting': BWEZE Deploy
+  # Other people's names, as they write them.
+  'Whatsapp|whatsapp|Whats App': WhatsApp
+  'SupaBase|(?<!import )supabase': Supabase
+  'PostGres|postgres': Postgres
+  'redis|REDIS': Redis
+  'Github|github': GitHub
