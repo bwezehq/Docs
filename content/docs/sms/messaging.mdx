@@ -40,12 +40,15 @@ Returns:
 A send answers `200` with `status: "sent"` once the SMS gateway (or WhatsApp)
 takes it, or `202` with `status: "queued"` when the SMS gateway is not
 connected and the message waits. A queued message that cannot go out within an
-hour is `expired` instead of sent late. After that, delivery receipts move a
-message forward, never back:
+hour is `expired` instead of sent late. When the gateway doesn't answer in time,
+the send answers `202` with `status: "unknown"`
+([No answer from the gateway](#no-answer-from-the-gateway)). After that,
+delivery receipts move a message forward, never back:
 
 | Status | Meaning |
 | --- | --- |
 | `queued` | Accepted, not yet handed to a carrier |
+| `unknown` | The SMS gateway did not answer, so BWEZE can't tell yet whether the message went out |
 | `sent` | Handed to a carrier, or to WhatsApp |
 | `delivered` | The phone received it |
 | `read` | The person opened it (WhatsApp only) |
@@ -53,7 +56,7 @@ message forward, never back:
 
 A carrier that gives no final answer sends an `unknown` receipt. It is kept in
 the message's [events](#get-a-message---get-v1messagesid) and the status stays
-`sent`.
+`sent`. That receipt is not the `unknown` status.
 
 Follow a message with [`GET /v1/messages/{id}`](#get-a-message---get-v1messagesid),
 or have BWEZE post each new status to your server with the `message.status`
@@ -576,6 +579,8 @@ nothing is charged.
   error (`500 internal_error` when it cannot be reached, `502
   messaging_rejected` when it refuses), the message is
   marked `failed`, the hold is released and nothing is charged.
+- **Billed once it is known to have gone out.** An SMS that is `unknown` keeps its
+  hold. The first delivery receipt makes it `sent` and bills it, once.
 - **Still billed if delivery fails later.** Once the gateway has taken an SMS,
   it stays billed even if the carrier later reports it `failed`, `rejected` or
   `expired`.
@@ -684,6 +689,20 @@ Branch on the error's `code`, never on its `message`.
   through the surviving carrier.
 
 Every code is on [Error codes](/api/errors#messaging).
+
+### No answer from the gateway
+
+When a send answers `202` with `status: "unknown"`, the SMS gateway did not
+answer in time. The message may still arrive, so BWEZE never sends it again by
+itself.
+
+- **Don't send it again at once.** A second message could reach the person twice.
+  A retry with the same key is safe: it returns this message and sends nothing.
+- **Wait for its status.** The first delivery receipt makes it `sent`, and the
+  `message.status` [webhook](/sms/webhooks#messagestatus) tells you. The status
+  `unknown` itself sends no webhook.
+- **No receipt comes?** The status stays `unknown`. If the person says that
+  nothing came, send a new message with a new key.
 
 ### A message that ends in failed
 
