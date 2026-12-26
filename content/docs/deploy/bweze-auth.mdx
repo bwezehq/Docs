@@ -128,11 +128,15 @@ if (error?.code === 'NO_SSO_PROVIDER') {
   they come back with `account_not_linked`, and verify the address first.
 - Taking someone's account away at the company stops new sign-ins, but doesn't end the
   sessions they have. Ban them under **Users**, or set a time limit under **Sessions**.
-- Sign-in has to start in your app, not from a tile on the company's own page.
+- Sign-in has to start in your app. Someone who opens it from a tile on the company's own
+  page lands on your app with `error=unsolicited_response`: send them to your sign-in page.
+- An OpenID Connect provider that says an address isn't verified can't sign it in.
 - SAML answers need a signed assertion, with SHA-256 or stronger.
 
 When a company replaces its signing certificate, enter the old and the new one until
 it is done.
+
+A project can have ten companies.
 
 ## Anonymous users
 
