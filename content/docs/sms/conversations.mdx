@@ -98,7 +98,8 @@ list. Each publish is a new version; runs keep the version they started on.
 `paused` or `archived`. `DELETE /v1/flows/{id}` deletes a draft or a paused
 flow; a live or archived one answers `409 flow_in_use`, so its calls stay on
 record. `GET /v1/flows/{id}/versions` lists every published version, newest
-first.
+first, and `POST /v1/flows/{id}/versions/{versionId}/restore` puts one back in the
+draft, to change or publish.
 
 ## Build from a prompt - `POST /v1/flows/generate`
 
@@ -133,7 +134,11 @@ curl https://api.bweze.com/v1/flows/FLOW_ID/runs \
 | `to` | One number or up to 1,000, in any form [Messaging accepts](/sms/messaging#numbers) |
 | `variables` | Values the flow reads as `@variable.<name>`, up to 4 KB |
 
-It answers `202` with `{ runs }`, one per number, each with its `callId`. A
+It answers `202` with `{ runs }`, one per number, each with its `callId`. For a
+call, an empty SMS wallet answers `402 insufficient_balance` and calls nobody.
+For an SMS flow the answer is still `202`: check each run's `status`, as one
+whose SMS could not be sent is `failed`. `GET /v1/flows/{id}/runs/{runId}` gives
+the reason in `error`. A
 retry with the same `Idempotency-Key` starts nothing new. A flow that is not
 live answers `409 flow_not_live`; one with another trigger, `409
 wrong_trigger`. The dashboard's **Test call** calls one number with the published

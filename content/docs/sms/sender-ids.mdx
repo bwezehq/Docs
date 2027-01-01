@@ -118,6 +118,13 @@ where it sends today:
 { "networks": { "mtn": false, "airtel": true } }
 ```
 
+To change a request, send the fields to change to `PATCH .../sender-ids/{id}`,
+while no authority is reviewing it or has approved it. After one network alone
+refuses, upload a corrected document and submit again instead. The name can
+change only before you first submit it, and only once the signed letters, which
+name it, are removed.
+`GET .../history` lists each authority's answers and notes, oldest first.
+
 A refused sender ID can be submitted again: only the authorities that refused
 it (or never saw it) review it again. Each change in review is also a
 `sender_id.status` event on your [webhooks](/sms/webhooks).
@@ -182,6 +189,8 @@ Every path is under `https://api.bweze.com/v1/messages`. Reads need
 | `GET` | `/sender-ids` | Your sender IDs, and `enforced`: whether sends are [checked](#sending-from-it) |
 | `POST` | `/sender-ids` | [Request one](#request-one) |
 | `GET` | `/sender-ids/{id}` | One sender ID |
+| `PATCH` | `/sender-ids/{id}` | [Change](#review) it, while no authority is reviewing it or has approved it |
+| `GET` | `/sender-ids/{id}/history` | Each authority's answers and notes |
 | `DELETE` | `/sender-ids/{id}` | Delete it, with its documents and webhook |
 | `POST` | `/sender-ids/{id}/default` | Make it the default |
 | `POST` | `/sender-ids/{id}/documents` | Upload a [document](#documents) |
@@ -273,6 +282,9 @@ and `removeWebhook` cover the rest of the table above.
 | `too_many_sender_ids` | 409 | The workspace has 20 already |
 | `too_many_documents` | 409 | The sender ID has 10 documents already |
 | `sender_id_locked` | 409 | An authority is reviewing the request (no uploads), or has reviewed it (no deletes) |
+| `sender_id_in_review` | 409 | An authority is reviewing the request or has approved it, so it cannot change |
+| `sender_id_name_filed` | 409 | The name was already submitted: request another sender ID for another name |
+| `sender_id_letters_uploaded` | 409 | Remove the signed letters in `documents` before you change the name |
 | `documents_missing` | 409 | Submit needs the documents in `missing` |
 | `document_too_large` | 413 | Larger than 5 MB |
 | `unsupported_document` | 415 | Not a PDF, PNG or JPEG |
