@@ -36,7 +36,7 @@ Archived). Every call below takes a secret token (`bw_sk_...`): reading needs
 
 A number is stored the same way however it was typed (see
 [Numbers](/sms/messaging#numbers)). Landlines and numbers outside Rwanda are
-refused as `400 not_mobile` and `400 country_not_allowed`.
+refused as `400 landline` and `400 unsupported_country`.
 
 Deleting a contact forgets its name, values and groups. If the person had
 opted out, BWEZE still keeps the number as opted out, so nobody can message it
@@ -69,7 +69,7 @@ the other words a contact already uses cannot be keys.
 
 | Call | What it does |
 | --- | --- |
-| `GET /v1/groups` | Every group with how many active contacts it has. `?archived=true` lists archived ones too |
+| `GET /v1/groups` | Every group with how many active contacts it has. `?archived=true` lists the archived ones instead |
 | `POST /v1/groups` | `{ name, description? }`. `409 group_exists` when the name is taken |
 | `GET`, `PATCH`, `DELETE /v1/groups/{id}` | Deleting a group keeps its contacts |
 | `POST /v1/groups/{id}/archive`, `/unarchive` | |
@@ -101,7 +101,7 @@ thing.
 | Field | What it is |
 | --- | --- |
 | `rows` | Up to 50,000. The number is read from a `phone`, `phonenumber`, `phone_number`, `msisdn`, `number`, `mobile`, `telephone`, `tel` or `to` column; the name from `name`, `full_name` or `contact_name` |
-| `groups`, `groupName` | Group ids to add everyone to, and the name of a group to create (or reuse) for them |
+| `groups`, `groupName` | Group ids to add everyone to, and the name of a new group to make for them. When the name is taken (`409 group_exists`), pass that group's id in `groups` instead |
 | `existing` | `skip` (the default) reports numbers that are already contacts as duplicates; `merge` updates them |
 | `consentSource` | Where these people agreed to be messaged. Kept with each contact |
 | `createFields` | Make a `text` field for every column that matches none. Without it those columns are left out and listed in `unknownColumns` |
