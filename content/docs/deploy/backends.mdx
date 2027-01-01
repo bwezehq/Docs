@@ -184,9 +184,8 @@ does not cover backends. Disk sizes cannot be changed from the dashboard yet.
 ## Backups and deletion
 
 <Callout type="warn" title="Keep your own backups">
-  BWEZE runs in one data center during the alpha, and the nightly backup job is
-  not running yet. Export anything you cannot lose:
-  `bweze db export --format sql -o backup.sql`.
+  BWEZE runs in one data center during the alpha. Export anything you cannot
+  lose: `bweze db export --format sql -o backup.sql`.
 </Callout>
 
 Deleting a backend takes it off the internet at once. Its data is purged only
