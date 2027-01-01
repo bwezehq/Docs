@@ -12,6 +12,7 @@ export function baseOptions(): BaseLayoutProps {
     themeSwitch: { enabled: false },
     githubUrl: repoUrl,
     links: [
+      { text: 'Changelog', url: '/changelog' },
       { text: 'bweze.com', url: links.site, external: true, secondary: true, on: 'menu' },
       {
         type: 'button',

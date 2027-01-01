@@ -54,7 +54,7 @@ export function brokenLinks(pages, isFile, redirected = new Set()) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pages = readPages(path.join(root, '.next/server/app'));
   if (pages.size === 0) throw new Error('No prerendered pages in .next/server/app: build the docs first.');
-  const isRoute = (address) => /^\/(?:llms(?:-full)?\.txt|errors\/[a-z0-9_]+|og\/docs\/.+)$/.test(address);
+  const isRoute = (address) => /^\/(?:changelog|llms(?:-full)?\.txt|errors\/[a-z0-9_]+|og\/docs\/.+)$/.test(address);
   const isMarkdown = (address) =>
     address.endsWith('.md') && pages.has(address === '/index.md' ? '/' : address.slice(0, -'.md'.length));
   const isFile = (address) =>
